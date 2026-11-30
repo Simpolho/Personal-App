@@ -117,3 +117,36 @@ test('every dropdown uses the shared select box, so it matches the text and date
   }
   expect(offenders).toEqual([]);
 });
+
+test('no screen pins a bar to the top or bottom of the display', () => {
+  // iOS 26 can leave pinned (fixed or sticky) bars drawn in one place but tappable in another after
+  // the keyboard closes, so Done and Back stop working. The confirmation pop-up covers the whole
+  // display, so it can stay fixed.
+  const pinned = /className=[^\n]*\b(sticky|fixed)\b/;
+  const hits: string[] = [];
+  for (const file of readdirSync('src/ui', { recursive: true, withFileTypes: false }) as string[]) {
+    const path = `src/ui/${file}`;
+    if (!/\.tsx$/.test(path) || /\.test\./.test(path) || path.endsWith('ConfirmDialog.tsx')) continue;
+    readFileSync(path, 'utf8')
+      .split('\n')
+      .forEach((line, i) => {
+        if (pinned.test(line)) hits.push(`${path}:${i + 1}`);
+      });
+  }
+  expect(hits).toEqual([]);
+});
+
+test('every screen is exactly the display height, with only its middle scrolling', () => {
+  const ui = readFileSync('src/ui/components/ui.tsx', 'utf8');
+  expect(ui).toMatch(/export function ScreenFrame/);
+  expect(ui).toMatch(/className="[^"]*\bh-dvh\b/);
+  expect(ui).toMatch(/<main\s+className=\{?[`"][^`"]*\boverflow-y-auto\b/);
+  // Hidden or overlaid parts (e.g. the backup file box) stay inside the scrolling middle, so they
+  // can't make the page itself taller than the display.
+  expect(ui).toMatch(/<main\s+className=\{?[`"][^`"]*\brelative\b/);
+  for (const path of ['src/ui/screens/HomeScreen.tsx', 'src/ui/screens/TodayScreen.tsx']) {
+    const text = readFileSync(path, 'utf8');
+    expect(text, path).toContain('<ScreenFrame');
+    expect(text, path).not.toContain('min-h-dvh');
+  }
+});

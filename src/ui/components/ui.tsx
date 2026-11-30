@@ -5,10 +5,32 @@ import { Link } from 'react-router-dom';
  * Page frame: a top bar with an optional back link and a title, then the content in one column.
  * `footer` is pinned to the bottom of the screen, where the thumb is.
  */
+/**
+ * A screen exactly the display's height: the header and footer are ordinary rows and only the
+ * middle scrolls. Nothing is pinned (fixed or sticky): after the keyboard closes, iOS 26 can draw a
+ * pinned bar in one place while its taps land in another, so Done and Back stopped responding.
+ */
+export function ScreenFrame({ header, footer, children }: { header: ReactNode; footer?: ReactNode; children?: ReactNode }) {
+  return (
+    <div className="mx-auto flex h-dvh max-w-md flex-col">
+      <header className="shrink-0 border-b border-line bg-page pt-[env(safe-area-inset-top)]">{header}</header>
+      <main
+        className={`relative min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-4 ${footer ? 'pb-6' : 'pb-[calc(env(safe-area-inset-bottom)+1.5rem)]'}`}
+      >
+        {children}
+      </main>
+      {footer && (
+        <div className="shrink-0 border-t border-line bg-page px-4 pt-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)]">{footer}</div>
+      )}
+    </div>
+  );
+}
+
 export function Screen({ title, back, footer, children }: { title: string; back?: string; footer?: ReactNode; children?: ReactNode }) {
   return (
-    <div className="mx-auto flex min-h-dvh max-w-md flex-col">
-      <header className="sticky top-0 z-10 border-b border-line bg-page/95 pt-[env(safe-area-inset-top)] backdrop-blur">
+    <ScreenFrame
+      footer={footer}
+      header={
         <div className="flex min-h-12 items-center gap-1 px-2">
           {back !== undefined && (
             <Link to={back} aria-label="Back" className="flex size-11 items-center justify-center text-2xl text-accent-soft">
@@ -17,14 +39,10 @@ export function Screen({ title, back, footer, children }: { title: string; back?
           )}
           <h1 className="flex-1 truncate px-2 text-lg font-semibold">{title}</h1>
         </div>
-      </header>
-      <main className={`flex-1 space-y-4 p-4 ${footer ? 'pb-32' : 'pb-[calc(env(safe-area-inset-bottom)+1.5rem)]'}`}>{children}</main>
-      {footer && (
-        <div className="fixed inset-x-0 bottom-0 z-10 mx-auto max-w-md border-t border-line bg-page/95 px-4 pt-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] backdrop-blur">
-          {footer}
-        </div>
-      )}
-    </div>
+      }
+    >
+      {children}
+    </ScreenFrame>
   );
 }
 

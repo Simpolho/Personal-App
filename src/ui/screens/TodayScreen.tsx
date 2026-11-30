@@ -6,6 +6,7 @@ import { getDayTargets } from '../../db/targets';
 import { addDays, formatDayLabel, localDate } from '../../domain/dates';
 import { formatNutrient } from '../../domain/nutrients';
 import { TotalsCard } from '../components/TotalsCard';
+import { ScreenFrame } from '../components/ui';
 import { describeAmount } from '../format';
 import { btnPrimary, btnSecondary, card } from '../styles';
 
@@ -30,8 +31,13 @@ export function TodayScreen() {
   const meals = day?.meals ?? [];
 
   return (
-    <div className="mx-auto flex min-h-dvh max-w-md flex-col">
-      <header className="sticky top-0 z-10 border-b border-line bg-page/95 pt-[env(safe-area-inset-top)] backdrop-blur">
+    <ScreenFrame
+      footer={
+        <button type="button" className={`${btnPrimary} w-full`} onClick={() => navigate(`/day/${date}/log`)}>
+          Log food
+        </button>
+      }
+      header={
         <div className="flex min-h-12 items-center justify-between px-2">
           <Link to="/" aria-label="Home" className={arrow}>
             <span aria-hidden="true">⌂</span>
@@ -52,9 +58,8 @@ export function TodayScreen() {
           </button>
           <span aria-hidden="true" className="size-11" />
         </div>
-      </header>
-
-      <main className="flex-1 space-y-4 p-4 pb-32">
+      }
+    >
         <TotalsCard
           totals={day?.totals ?? {}}
           targets={dayTargets?.targets ?? null}
@@ -109,13 +114,6 @@ export function TodayScreen() {
         <Link to="/recipes" className={`${btnSecondary} w-full`}>
           Recipes
         </Link>
-      </main>
-
-      <div className="fixed inset-x-0 bottom-0 z-10 mx-auto max-w-md border-t border-line bg-page/95 px-4 pt-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] backdrop-blur">
-        <button type="button" className={`${btnPrimary} w-full`} onClick={() => navigate(`/day/${date}/log`)}>
-          Log food
-        </button>
-      </div>
-    </div>
+    </ScreenFrame>
   );
 }

@@ -11,6 +11,7 @@ import { backupDue } from '../../domain/backup';
 import { formatDayLabel } from '../../domain/dates';
 import { average7, formatChange, formatKg, weeklyChange } from '../../domain/weight';
 import { TotalsCard } from '../components/TotalsCard';
+import { ScreenFrame } from '../components/ui';
 import { formatLitres } from '../format';
 import { btnPrimary, btnSecondary, card, sectionTitle } from '../styles';
 import { useToday } from '../useToday';
@@ -131,17 +132,16 @@ export function HomeScreen() {
     }, []) ?? false;
 
   return (
-    <div className="mx-auto flex min-h-dvh max-w-md flex-col">
-      <header className="sticky top-0 z-10 border-b border-line bg-page/95 pt-[env(safe-area-inset-top)] backdrop-blur">
+    <ScreenFrame
+      header={
         <div className="flex min-h-12 items-center justify-between px-4">
           <h1 className="text-lg font-semibold">{formatDayLabel(today)}</h1>
           <Link to="/settings" aria-label="Settings" className="flex size-11 items-center justify-center text-2xl text-muted">
             <span aria-hidden="true">⚙</span>
           </Link>
         </div>
-      </header>
-
-      <main className="flex-1 space-y-4 p-4 pb-[calc(env(safe-area-inset-bottom)+1.5rem)]">
+      }
+    >
         {reminder && (
           <Link to="/settings" className="block rounded-xl bg-warn/15 p-3 text-sm font-medium text-warn ring-1 ring-warn/30">
             Last backup over 14 days ago — Export now
@@ -176,7 +176,6 @@ export function HomeScreen() {
             Workouts
           </Link>
         </nav>
-      </main>
-    </div>
+    </ScreenFrame>
   );
 }

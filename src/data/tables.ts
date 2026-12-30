@@ -21,10 +21,12 @@ export async function ensureTablesLoaded(fetchFn: typeof fetch = fetch): Promise
       const response = await fetchFn(path);
       if (response.status === 404) continue; // this table is not bundled
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      foods.push(...parseTableFile((await response.json()) as TableFile));
+      const file = (await response.json()) as TableFile;
+      if (file.version !== TABLES_VERSION) throw new Error('A copy from before the last update');
+      foods.push(...parseTableFile(file));
       filesRead += 1;
     } catch {
-      failed = true; // offline or a broken download: try again next launch
+      failed = true; // offline, a broken download or an old copy: try again next launch
     }
   }
   if (filesRead === 0) return 'loaded';

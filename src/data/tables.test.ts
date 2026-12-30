@@ -1,11 +1,11 @@
 import { beforeEach, expect, test } from 'vitest';
 import { db, resetDb } from '../db/db';
 import { searchAll } from '../db/search';
-import { ensureTablesLoaded, parseTableFile, type TableFile } from './tables';
+import { ensureTablesLoaded, parseTableFile, TABLES_VERSION, type TableFile } from './tables';
 
 beforeEach(() => resetDb());
 
-const file: TableFile = { version: '2026-11', source: 'insa', foods: [['insa:IS001', 'Açúcar branco', '100g', [400, 0, 100, 0, 0, 100, 0, 0], []]] };
+const file: TableFile = { version: TABLES_VERSION, source: 'insa', foods: [['insa:IS001', 'Açúcar branco', '100g', [400, 0, 100, 0, 0, 100, 0, 0], []]] };
 const fakeFetch = (async (url: string) =>
   url.endsWith('insa.json') ? new Response(JSON.stringify(file)) : new Response('', { status: 404 })) as typeof fetch;
 
@@ -30,7 +30,7 @@ test('when no table file can be fetched, nothing is marked as loaded so the next
   expect(await ensureTablesLoaded(fakeFetch)).toBe('loaded');
 });
 test('if one table file fails to download, what arrived is usable and the rest is fetched next launch', async () => {
-  const usda: TableFile = { version: '2026-11', source: 'usda', foods: [['usda:1', 'Oats', '100g', [379, null, null, null, null, null, null, null], []]] };
+  const usda: TableFile = { version: TABLES_VERSION, source: 'usda', foods: [['usda:1', 'Oats', '100g', [379, null, null, null, null, null, null, null], []]] };
   const flaky = (async (url: string) => {
     if (url.endsWith('usda.json')) throw new TypeError('network');
     return new Response(JSON.stringify(file));
@@ -42,4 +42,12 @@ test('if one table file fails to download, what arrived is usable and the rest i
   expect(await ensureTablesLoaded(working)).toBe('loaded');
   expect(await db.tableFoods.count()).toBe(2);
   expect(await ensureTablesLoaded(working)).toBe('already');
+});
+test('an old copy of a table file (cached by the browser from before an update) is not taken for the new one', async () => {
+  const stale = (async () => new Response(JSON.stringify({ ...file, version: '2026-01' }))) as typeof fetch;
+  await ensureTablesLoaded(stale);
+  expect(await db.meta.get('tablesVersion')).toBeUndefined();
+  expect(await db.tableFoods.count()).toBe(0);
+  expect(await ensureTablesLoaded(fakeFetch)).toBe('loaded');
+  expect(await ensureTablesLoaded(fakeFetch)).toBe('already');
 });

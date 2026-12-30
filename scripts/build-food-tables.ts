@@ -15,7 +15,7 @@ import { gzipSync } from 'node:zlib';
 import { TABLES_VERSION, type TableFile, type TableFoodRow } from '../src/data/tableFormat';
 import { convertInsa } from './food-tables/insa';
 import { INSA_COLUMNS } from './food-tables/insa-columns';
-import { convertUsda } from './food-tables/usda';
+import { carbsWithoutFibre, convertUsda } from './food-tables/usda';
 
 const LIMIT_BYTES = 5 * 1024 * 1024;
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -35,7 +35,7 @@ for (const dir of ['usda-sr-legacy', 'usda-foundation']) {
   for (const food of table.foods) usdaFoods.set(food[0], food);
   console.log(`${dir}: ${table.foods.length} foods`);
 }
-if (usdaFoods.size > 0) files.push({ version: TABLES_VERSION, source: 'usda', foods: [...usdaFoods.values()] });
+if (usdaFoods.size > 0) files.push({ version: TABLES_VERSION, source: 'usda', foods: carbsWithoutFibre([...usdaFoods.values()]) });
 
 const insaPath = join(raw, 'insa.xlsx');
 if (existsSync(insaPath)) {

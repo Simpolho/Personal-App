@@ -1,5 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useEffect } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { db } from '../../db/db';
 import { firstEntryAt, getDay, removeEmptyMeals, setDayKind } from '../../db/log';
@@ -10,6 +10,7 @@ import { getActiveWorkout } from '../../db/workouts';
 import { backupDue } from '../../domain/backup';
 import { formatDayLabel } from '../../domain/dates';
 import { average7, formatChange, formatKg, weeklyChange } from '../../domain/weight';
+import { isUpdateReady, onUpdateReady, restartIntoUpdate } from '../../pwa/updates';
 import { TotalsCard } from '../components/TotalsCard';
 import { ScreenFrame } from '../components/ui';
 import { formatLitres } from '../format';
@@ -125,6 +126,7 @@ export function HomeScreen() {
   }, [today]);
   const day = useLiveQuery(() => getDay(today), [today]);
   const dayTargets = useLiveQuery(() => getDayTargets(today), [today]);
+  const updateReady = useSyncExternalStore(onUpdateReady, isUpdateReady);
   const reminder = useLiveQuery(async () => {
     const lastExportAt = (await db.settings.get('settings'))?.lastExportAt;
     if (!backupDue(lastExportAt, lastExportAt ? undefined : await firstEntryAt(), new Date())) return null;
@@ -142,6 +144,14 @@ export function HomeScreen() {
         </div>
       }
     >
+        {updateReady && (
+          <section aria-label="App update" className={`${card} flex items-center justify-between gap-3 p-4`}>
+            <span className="font-medium">Update ready</span>
+            <button type="button" className={btnPrimary} onClick={restartIntoUpdate}>
+              Restart
+            </button>
+          </section>
+        )}
         {reminder && (
           <Link to="/settings" className="block rounded-xl bg-warn/15 p-3 text-sm font-medium text-warn ring-1 ring-warn/30">
             {`${reminder} — Export now`}

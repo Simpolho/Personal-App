@@ -8,6 +8,7 @@ import { logWeight } from '../../db/weight';
 import { saveExercise, saveRoutine } from '../../db/workouts';
 import { getDayTargets, setTargets } from '../../db/targets';
 import { renderAt, user } from '../../test/render';
+import { watchForUpdates } from '../../pwa/updates';
 
 beforeEach(async () => {
   await resetDb();
@@ -134,4 +135,19 @@ test('without rest-day targets there is no switch', async () => {
   await setTargets('2026-11-01', { kcal: 2300 });
   expect(await screen.findByText('0 / 2300 kcal')).toBeInTheDocument();
   expect(screen.queryByRole('radiogroup', { name: 'Kind of day' })).toBeNull();
+});
+test('when an update arrives while the app is in use, Home offers to restart into it', async () => {
+  const workers = Object.assign(new EventTarget(), { controller: {}, register: async () => ({ update: async () => {} }) });
+  const reload = vi.fn();
+  const stop = watchForUpdates({ workers: workers as unknown as ServiceWorkerContainer, reload });
+  renderAt('#/');
+  expect(await screen.findByRole('link', { name: 'Food log' })).toBeInTheDocument();
+  expect(screen.queryByText('Update ready')).toBeNull();
+  document.dispatchEvent(new Event('pointerdown'));
+  act(() => void workers.dispatchEvent(new Event('controllerchange')));
+  expect(await screen.findByText('Update ready')).toBeInTheDocument();
+  expect(reload).not.toHaveBeenCalled();
+  await user.click(screen.getByRole('button', { name: 'Restart' }));
+  expect(reload).toHaveBeenCalledTimes(1);
+  stop();
 });

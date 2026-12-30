@@ -135,11 +135,11 @@ function RoutineForm({ existing }: { existing: Routine | null }) {
               </Field>
             </div>
             <div className="grid grid-cols-3 gap-2">
-              <button type="button" className={btnSecondary} disabled={index === 0} onClick={() => move(index, -1)}>
-                Move up
+              <button type="button" aria-label="Move up" className={btnSecondary} disabled={index === 0} onClick={() => move(index, -1)}>
+                Up
               </button>
-              <button type="button" className={btnSecondary} disabled={index === items.length - 1} onClick={() => move(index, 1)}>
-                Move down
+              <button type="button" aria-label="Move down" className={btnSecondary} disabled={index === items.length - 1} onClick={() => move(index, 1)}>
+                Down
               </button>
               <button type="button" className={btnDanger} onClick={() => setItems(items.filter((x) => x.key !== i.key))}>
                 Remove

@@ -105,7 +105,7 @@ function NoteBox({ exercise }: { exercise: Exercise }) {
     <input
       aria-label="Note"
       placeholder="Add a note"
-      className="min-h-11 w-full rounded-lg bg-warn/10 px-3 text-sm text-warn placeholder:text-warn/50 focus:outline-none focus:ring-2 focus:ring-warn"
+      className="min-h-11 w-full rounded-lg bg-warn/10 px-3 text-sm text-warn placeholder:text-warn/75 focus:outline-none focus:ring-2 focus:ring-warn"
       value={text}
       onFocus={() => setFocused(true)}
       onChange={(e) => setText(e.target.value)}
@@ -182,7 +182,7 @@ function SetRow({
           aria-label={`Done ${label.toLowerCase()}`}
           aria-pressed={set.done}
           className={`ml-auto flex size-11 shrink-0 items-center justify-center rounded-xl text-xl ${
-            set.done ? 'bg-accent text-on-accent' : 'bg-raised text-faint'
+            set.done ? 'bg-accent text-on-accent' : 'bg-raised text-muted'
           }`}
           onClick={tick}
         >

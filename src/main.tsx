@@ -6,12 +6,16 @@ import { ensureTablesLoaded } from './data/tables.ts'
 import { requestPersistence } from './pwa/storage.ts'
 import { reloadWhenFilesAreStale } from './staleVersion.ts'
 import { resetViewportAfterKeyboard } from './keyboardReset.ts'
+import { selectNumbersOnFocus } from './selectNumbers.ts'
 
 // A page left open across an update reloads into the new version when it needs a file that's gone.
 reloadWhenFilesAreStale()
 
 // iOS 26 can leave the page shifted after the keyboard closes; put it back.
 resetViewportAfterKeyboard()
+
+// Opening a number box selects its number, so typing replaces it.
+selectNumbersOnFocus()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

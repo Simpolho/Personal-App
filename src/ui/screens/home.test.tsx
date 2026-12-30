@@ -139,6 +139,7 @@ test('without rest-day targets there is no switch', async () => {
 test('when an update arrives while the app is in use, Home offers to restart into it', async () => {
   const workers = Object.assign(new EventTarget(), { controller: {}, register: async () => ({ update: async () => {} }) });
   const reload = vi.fn();
+  sessionStorage.clear();
   const stop = watchForUpdates({ workers: workers as unknown as ServiceWorkerContainer, reload });
   renderAt('#/');
   expect(await screen.findByRole('link', { name: 'Food log' })).toBeInTheDocument();

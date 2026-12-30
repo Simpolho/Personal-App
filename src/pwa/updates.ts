@@ -22,13 +22,27 @@ function setReady(value: boolean) {
   listeners.forEach((listener) => listener());
 }
 
+const KEY = 'restartedForUpdateAt';
+/** For some minutes after publishing, the server can hand out both versions; this keeps the app from restarting between them. */
+const QUIET_MS = 60_000;
+
+function mayRestart(): boolean {
+  try {
+    if (Date.now() - Number(sessionStorage.getItem(KEY) ?? 0) < QUIET_MS) return false;
+    sessionStorage.setItem(KEY, String(Date.now()));
+    return true;
+  } catch {
+    return false; // can't tell when the last one was
+  }
+}
+
 const onHome = () => /^#?\/?$/.test(window.location.hash);
 const onScreen = () => document.visibilityState !== 'hidden';
 
 /**
  * Registers the service worker, looks for a new version whenever the app comes back on screen, and
  * restarts into it when nothing can be lost: on Home, and before anything has been touched since the
- * app came on screen. Otherwise Home shows that an update is ready.
+ * app came on screen, and at most once a minute. Otherwise Home shows that an update is ready.
  */
 export function watchForUpdates({
   workers = navigator.serviceWorker as ServiceWorkerContainer | undefined,
@@ -49,13 +63,13 @@ export function watchForUpdates({
       hadVersion = true;
       return;
     }
-    if (onHome() && onScreen() && !touched) reload();
+    if (onHome() && onScreen() && !touched && mayRestart()) reload();
     else setReady(true);
   };
   const onVisibility = () => {
     if (!onScreen()) return;
     touched = false;
-    if (ready && onHome()) reload();
+    if (ready && onHome() && mayRestart()) reload();
     else registration?.update().catch(() => {}); // offline: next time
   };
 

@@ -30,6 +30,7 @@ const show = (visible: boolean) => {
 const touch = () => document.dispatchEvent(new Event('pointerdown'));
 
 beforeEach(() => {
+  sessionStorage.clear();
   reload.mockClear();
   window.location.hash = '#/';
 });
@@ -88,6 +89,25 @@ test('coming back to the app looks for a new version, and on Home switches to on
   show(false);
   show(true);
   expect(reload).toHaveBeenCalledTimes(1);
+});
+test('it restarts by itself at most once a minute, in case the server is still switching between versions', async () => {
+  vi.setSystemTime(new Date('2026-11-23T10:00:00Z'));
+  await start(new FakeWorkers(true));
+  stop();
+  const first = new FakeWorkers(true);
+  await start(first);
+  first.takeOver();
+  expect(reload).toHaveBeenCalledTimes(1);
+  stop(); // the page restarted
+  const second = new FakeWorkers(true);
+  await start(second);
+  second.takeOver();
+  expect(reload).toHaveBeenCalledTimes(1);
+  expect(isUpdateReady()).toBe(true); // Home offers it instead
+  vi.setSystemTime(new Date('2026-11-23T10:02:00Z'));
+  show(false);
+  show(true);
+  expect(reload).toHaveBeenCalledTimes(2);
 });
 test('without a connection, or where there are no service workers, nothing breaks', async () => {
   const workers = new FakeWorkers(true);

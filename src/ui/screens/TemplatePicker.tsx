@@ -1,11 +1,12 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { applyTemplate, deleteTemplate, listTemplates } from '../../db/templates';
+import { applyTemplate, deleteTemplate, listTemplates, SavedMealError } from '../../db/templates';
 import type { MealTemplate } from '../../db/types';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { Screen } from '../components/ui';
 import { card, errorText, row } from '../styles';
+import { COULD_NOT_SAVE } from '../useSave';
 
 /** "Repeat a saved meal": pick one and a meal with its foods is added to the day. */
 export function TemplatePicker() {
@@ -22,8 +23,12 @@ export function TemplatePicker() {
     try {
       await applyTemplate(template.id, date);
       navigate(`/day/${date}`);
-    } catch {
-      setError(`“${template.name}” has a food that can no longer be logged. Nothing was added.`);
+    } catch (error) {
+      setError(
+        error instanceof SavedMealError
+          ? `“${template.name}” wasn't added: ${error.message} Fix that food, or save the meal again under the same name.`
+          : COULD_NOT_SAVE,
+      );
       setBusy(false);
     }
   }

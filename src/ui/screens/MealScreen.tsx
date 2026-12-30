@@ -10,14 +10,15 @@ import {
   setMealTime,
   updateEntryAmount,
 } from '../../db/log';
-import { saveMealAsTemplate } from '../../db/templates';
-import type { LogEntry } from '../../db/types';
+import { findTemplate, saveMealAsTemplate } from '../../db/templates';
+import type { LogEntry, MealTemplate } from '../../db/types';
 import { localDate } from '../../domain/dates';
 import { formatNutrient, parseAmount } from '../../domain/nutrients';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { Field, Screen } from '../components/ui';
 import { describeAmount, formatNumber, formatWhole } from '../format';
 import { btnDanger, btnDone, btnPrimary, btnSecondary, card, errorText, input, row } from '../styles';
+import { useSave } from '../useSave';
 
 function unitLabel(unit: string): string {
   if (unit === 'g' || unit === 'ml') return unit;
@@ -111,6 +112,9 @@ export function MealScreen() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [templateName, setTemplateName] = useState<string | null>(null);
   const [savedNote, setSavedNote] = useState('');
+  const [templateError, setTemplateError] = useState('');
+  const [replacing, setReplacing] = useState<MealTemplate | null>(null);
+  const { busy: savingTemplate, run: runSaveTemplate } = useSave(setTemplateError);
 
   if (view === undefined) return <Screen title="" />;
   if (view === null) return <Navigate to="/" replace />;
@@ -118,10 +122,17 @@ export function MealScreen() {
   const { meal, entries, totals } = view;
   const dayPath = `/day/${meal.date}`;
 
-  async function saveTemplate() {
-    const saved = await saveMealAsTemplate(meal.id, templateName ?? meal.name);
-    setTemplateName(null);
-    setSavedNote(`Saved as “${saved.name}”. Find it under Log food → Repeat a saved meal.`);
+  /** Saves the meal for repeating. If its name is taken, asks first and then replaces that one. */
+  function saveTemplate(replace?: MealTemplate) {
+    setTemplateError('');
+    return runSaveTemplate(async () => {
+      const name = templateName?.trim() || meal.name;
+      const taken = replace ? undefined : await findTemplate(name);
+      if (taken) return setReplacing(taken);
+      const saved = await saveMealAsTemplate(meal.id, name, replace?.id);
+      setTemplateName(null);
+      setSavedNote(`Saved as “${saved.name}”. Find it under Log food → Repeat a saved meal.`);
+    });
   }
 
   return (
@@ -220,11 +231,12 @@ export function MealScreen() {
           <Field label="Saved meal name">
             <input className={input} value={templateName} onChange={(e) => setTemplateName(e.target.value)} />
           </Field>
+          {templateError && <p role="alert" className={errorText}>{templateError}</p>}
           <div className="grid grid-cols-2 gap-2">
             <button type="button" className={btnSecondary} onClick={() => setTemplateName(null)}>
               Cancel
             </button>
-            <button type="button" className={btnPrimary} onClick={() => void saveTemplate()}>
+            <button type="button" className={btnPrimary} disabled={savingTemplate} onClick={() => void saveTemplate()}>
               Save
             </button>
           </div>
@@ -235,6 +247,19 @@ export function MealScreen() {
       <button type="button" className={`${btnDanger} w-full`} onClick={() => setConfirmDelete(true)}>
         Delete meal
       </button>
+
+      {replacing && (
+        <ConfirmDialog
+          title={`Replace “${replacing.name}”?`}
+          message="You already have a saved meal with this name. This meal's foods take its place."
+          confirmLabel="Replace"
+          onCancel={() => setReplacing(null)}
+          onConfirm={() => {
+            void saveTemplate(replacing);
+            setReplacing(null);
+          }}
+        />
+      )}
 
       {confirmDelete && (
         <ConfirmDialog

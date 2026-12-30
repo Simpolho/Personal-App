@@ -2,7 +2,7 @@ import { normalizeBarcode } from '../domain/barcode';
 import { nowIso } from '../domain/dates';
 import { NUTRIENT_KEYS, type Nutrients, type Serving } from '../domain/nutrients';
 import { db } from './db';
-import { isLive, softDeleted } from './records';
+import { isLive, softDeleted, touched } from './records';
 import type { BaseRecord, Food, FoodLike, FoodUsage } from './types';
 
 export function isTableRef(ref: string): boolean {
@@ -43,6 +43,48 @@ function cleanServings(input: Serving[]): Serving[] {
     .filter((s) => s.label !== '' && Number.isFinite(s.grams) && s.grams > 0);
 }
 
+/** What one of a food's units turned into when the food was edited: `factor` of `unit`. */
+type UnitChange = { unit: string; factor: number };
+
+/**
+ * Units that are gone after an edit. A serving with a new name and the same weight was renamed; any
+ * other becomes its weight in g or ml, so what was saved with it stays the same amount of food.
+ */
+function changedUnits(before: Food, after: Food): Map<string, UnitChange> {
+  const base = (f: Food) => (f.basis === '100g' ? 'g' : 'ml');
+  const labels = (f: Food) => new Set(f.servings.map((s) => s.label));
+  const [had, has] = [labels(before), labels(after)];
+  const changes = new Map<string, UnitChange>();
+  if (base(before) !== base(after)) changes.set(base(before), { unit: base(after), factor: 1 });
+  for (const gone of before.servings.filter((s) => !has.has(s.label))) {
+    const renamed = after.servings.find((s) => !had.has(s.label) && s.grams === gone.grams);
+    changes.set(gone.label, renamed ? { unit: renamed.label, factor: 1 } : { unit: base(after), factor: gone.grams });
+  }
+  return changes;
+}
+
+/** Moves saved meals, and the amount remembered for the food, onto its new units. Days already logged don't change. */
+async function followUnits(foodRef: string, changes: Map<string, UnitChange>): Promise<void> {
+  if (changes.size === 0) return;
+  const templates = (await db.mealTemplates.toArray()).filter((t) =>
+    t.items.some((i) => i.kind === 'food' && i.foodRef === foodRef && changes.has(i.unit)),
+  );
+  await db.mealTemplates.bulkPut(
+    templates.map((t) =>
+      touched({
+        ...t,
+        items: t.items.map((i) => {
+          const change = i.kind === 'food' && i.foodRef === foodRef ? changes.get(i.unit) : undefined;
+          return change && i.kind === 'food' ? { ...i, amount: i.amount * change.factor, unit: change.unit } : i;
+        }),
+      }),
+    ),
+  );
+  const usage = await db.foodUsage.get(foodRef);
+  const change = usage && changes.get(usage.lastUnit);
+  if (change) await db.foodUsage.put(touched({ ...usage, lastAmount: usage.lastAmount * change.factor, lastUnit: change.unit }));
+}
+
 export type FoodInput = Omit<Food, keyof BaseRecord | 'source'> & {
   id?: string;
   createdAt?: string;
@@ -67,7 +109,10 @@ export async function saveFood(input: FoodInput): Promise<Food> {
   if (input.barcode) food.barcode = input.barcode;
   if (input.sourceId) food.sourceId = input.sourceId;
   if (existing?.deletedAt) food.deletedAt = existing.deletedAt;
-  await db.foods.put(food);
+  await db.transaction('rw', db.foods, db.mealTemplates, db.foodUsage, async () => {
+    await db.foods.put(food);
+    if (existing) await followUnits(food.id, changedUnits(existing, food));
+  });
   return food;
 }
 

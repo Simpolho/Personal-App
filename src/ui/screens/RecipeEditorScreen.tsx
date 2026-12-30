@@ -1,6 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { db } from '../../db/db';
 import { getFood } from '../../db/foods';
 import { deleteRecipe, saveRecipe } from '../../db/recipes';
@@ -11,6 +11,7 @@ import { normalize } from '../../domain/search';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { Field, Screen } from '../components/ui';
 import { formatNumber, formatWhole } from '../format';
+import { recipesPath } from '../recipeLinks';
 import { btnDanger, btnPrimary, card, errorText, input, row } from '../styles';
 
 type Ingredient = { foodRef: string; name: string; unit: 'g' | 'ml'; nutrients: Nutrients; grams: string };
@@ -26,7 +27,7 @@ async function toIngredient(foodRef: string, grams: string): Promise<Ingredient>
   };
 }
 
-function RecipeForm({ existing, startIngredients }: { existing: Recipe | null; startIngredients: Ingredient[] }) {
+function RecipeForm({ existing, startIngredients, back }: { existing: Recipe | null; startIngredients: Ingredient[]; back: string }) {
   const navigate = useNavigate();
   const [name, setName] = useState(existing?.name ?? '');
   const [portions, setPortions] = useState(existing ? formatNumber(existing.servings) : '1');
@@ -69,11 +70,11 @@ function RecipeForm({ existing, startIngredients }: { existing: Recipe | null; s
     }
     setBusy(true);
     await saveRecipe({ id: existing?.id, name, items, servings: portionCount });
-    navigate('/recipes');
+    navigate(back);
   }
 
   return (
-    <Screen title={existing ? 'Edit recipe' : 'New recipe'} back="/recipes">
+    <Screen title={existing ? 'Edit recipe' : 'New recipe'} back={back}>
       <div className="grid grid-cols-[1fr_6rem] gap-3">
         <Field label="Recipe name">
           <input className={input} value={name} onChange={(e) => { setName(e.target.value); setError(''); }} />
@@ -167,7 +168,7 @@ function RecipeForm({ existing, startIngredients }: { existing: Recipe | null; s
           confirmLabel="Delete"
           onCancel={() => setConfirmDelete(false)}
           onConfirm={() => {
-            void deleteRecipe(existing.id).then(() => navigate('/recipes', { replace: true }));
+            void deleteRecipe(existing.id).then(() => navigate(back, { replace: true }));
           }}
         />
       )}
@@ -177,6 +178,8 @@ function RecipeForm({ existing, startIngredients }: { existing: Recipe | null; s
 
 export function RecipeEditorScreen() {
   const { id = 'new' } = useParams();
+  const [params] = useSearchParams();
+  const back = recipesPath(params.get('meal'));
   const [loaded, setLoaded] = useState<{ id: string; existing: Recipe | null; ingredients: Ingredient[] } | null>(null);
 
   // Read once per recipe: the form must not reset while it is being edited.
@@ -195,13 +198,13 @@ export function RecipeEditorScreen() {
     };
   }, [id]);
 
-  if (loaded?.id !== id) return <Screen title="" back="/recipes" />;
+  if (loaded?.id !== id) return <Screen title="" back={back} />;
   if (id !== 'new' && !loaded.existing) {
     return (
-      <Screen title="Not found" back="/recipes">
+      <Screen title="Not found" back={back}>
         <p className="text-muted">This recipe is no longer available.</p>
       </Screen>
     );
   }
-  return <RecipeForm key={id} existing={loaded.existing} startIngredients={loaded.ingredients} />;
+  return <RecipeForm key={id} existing={loaded.existing} startIngredients={loaded.ingredients} back={back} />;
 }

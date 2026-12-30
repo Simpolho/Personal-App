@@ -11,7 +11,7 @@ import {
   updateEntryAmount,
 } from '../../db/log';
 import { findTemplate, saveMealAsTemplate } from '../../db/templates';
-import type { LogEntry, MealTemplate } from '../../db/types';
+import type { LogEntry, Meal, MealTemplate } from '../../db/types';
 import { localDate } from '../../domain/dates';
 import { formatNutrient, parseAmount } from '../../domain/nutrients';
 import { ConfirmDialog } from '../components/ConfirmDialog';
@@ -19,6 +19,7 @@ import { Field, Screen } from '../components/ui';
 import { describeAmount, formatNumber, formatWhole } from '../format';
 import { btnDanger, btnDone, btnPrimary, btnSecondary, card, errorText, input, row } from '../styles';
 import { useSave } from '../useSave';
+import { useSaveOnLeave } from '../useSaveOnLeave';
 
 function unitLabel(unit: string): string {
   if (unit === 'g' || unit === 'ml') return unit;
@@ -103,6 +104,26 @@ function EntryEditor({ entry, mealId, onDone }: { entry: LogEntry; mealId: strin
   );
 }
 
+function MealNameBox({ meal }: { meal: Meal }) {
+  const { typed, left } = useSaveOnLeave((name) => void renameMeal(meal.id, name)); // an empty name is ignored
+  return (
+    <input
+      className={input}
+      defaultValue={meal.name}
+      list="past-meal-names"
+      enterKeyHint="done"
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') e.currentTarget.blur();
+      }}
+      onChange={(e) => typed(e.target.value)}
+      onBlur={(e) => {
+        if (e.target.value.trim() === '') e.target.value = meal.name;
+        left();
+      }}
+    />
+  );
+}
+
 export function MealScreen() {
   const { mealId = '' } = useParams();
   const navigate = useNavigate();
@@ -147,21 +168,7 @@ export function MealScreen() {
     >
       <div className="grid grid-cols-[minmax(0,1fr)_8.5rem] gap-3">
         <Field label="Meal name">
-          <input
-            key={meal.id}
-            className={input}
-            defaultValue={meal.name}
-            list="past-meal-names"
-            enterKeyHint="done"
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') e.currentTarget.blur();
-            }}
-            onBlur={(e) => {
-              const name = e.target.value.trim();
-              if (name && name !== meal.name) void renameMeal(meal.id, name);
-              else e.target.value = meal.name;
-            }}
-          />
+          <MealNameBox key={meal.id} meal={meal} />
         </Field>
         <Field label="Time">
           {/*

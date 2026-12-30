@@ -80,8 +80,8 @@ const wasLogged = (u: FoodUsage) => u.lastAmount > 0 && u.lastUsedAt !== '';
 const newestFirst = (a: FoodUsage, b: FoodUsage) => b.lastUsedAt.localeCompare(a.lastUsedAt);
 const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
 
-/** Table foods with the same name can't be told apart on screen, so a search lists only one of them. */
-const sameName = (f: TableFood) => `${f.source}|${f.searchKey}`;
+/** Table foods with exactly the same name can't be told apart on screen, so a search lists only one of them. */
+const sameName = (f: TableFood) => `${f.source}|${f.name}`;
 /** The one with the most values known; then the most servings. */
 const moreComplete = (a: TableFood, b: TableFood) => {
   const known = (f: TableFood) => NUTRIENT_KEYS.filter((k) => f.nutrients[k] !== undefined).length;

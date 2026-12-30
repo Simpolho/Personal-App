@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { db, resetDb } from '../../db/db';
 import { saveExercise, saveRoutine } from '../../db/workouts';
@@ -46,4 +46,39 @@ test('changing one number of a saved routine is enough to be asked', async () =>
   await user.type(sets, '4');
   await user.click(screen.getByRole('link', { name: 'Back' }));
   expect(await screen.findByRole('dialog', { name: 'Leave without saving?' })).toBeInTheDocument();
+});
+
+/** Opens a form the way a person does, from the screen before it, so there is something to swipe back to. */
+async function openFromList() {
+  window.history.replaceState(null, '', '#/workouts/routines');
+  renderAt('#/workouts/routines');
+  await user.click(await screen.findByRole('link', { name: 'New routine' }));
+  return screen.findByLabelText('Name');
+}
+const swipeBack = async () => {
+  act(() => window.history.back());
+  await new Promise((r) => setTimeout(r, 60));
+};
+test('swiping back from a half-typed form asks too, and nothing is lost meanwhile', async () => {
+  await user.type(await openFromList(), 'Legs');
+  await swipeBack();
+  await user.click(within(await screen.findByRole('dialog', { name: 'Leave without saving?' })).getByRole('button', { name: 'Keep editing' }));
+  expect(screen.getByLabelText('Name')).toHaveValue('Legs');
+  expect(window.location.hash).toBe('#/routines/new');
+  await swipeBack(); // again: it asks every time
+  await user.click(await screen.findByRole('button', { name: 'Discard' }));
+  expect(await screen.findByRole('heading', { name: 'Routines and exercises' })).toBeInTheDocument();
+  expect(await db.routines.count()).toBe(0);
+});
+test('swiping back from an untouched form just goes back, and saving still works after a swipe was undone', async () => {
+  await openFromList();
+  await swipeBack();
+  expect(await screen.findByRole('heading', { name: 'Routines and exercises' })).toBeInTheDocument();
+  await user.click(screen.getByRole('link', { name: 'New routine' }));
+  await user.type(await screen.findByLabelText('Name'), 'Legs');
+  await swipeBack();
+  await user.click(await screen.findByRole('button', { name: 'Keep editing' }));
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  expect(await screen.findByRole('link', { name: 'Legs' })).toBeInTheDocument();
+  expect(window.location.hash).toBe('#/workouts/routines');
 });

@@ -354,20 +354,31 @@ test('a set is not ticked without reps: the reps box is opened and the screen sa
   await user.click(b.getByRole('button', { name: 'Done set 1' }));
   await waitFor(async () => expect((await stored(w.id)).entries[0]?.sets[0]).toMatchObject({ reps: 8, done: true }));
 });
-test('emptying the reps of a ticked set unticks it, so it cannot count for nothing', async () => {
+test('a ticked set keeps its reps if the box is left empty, stays ticked, and is kept by Finish', async () => {
   await history();
   const w = await start();
   renderAt(`#/workout/${w.id}`);
   const b = within(await exerciseRegion('Bench'));
   await user.click(b.getByRole('button', { name: 'Done set 1' }));
+  await user.click(b.getByRole('button', { name: 'Done set 2' }));
+  await user.clear(b.getByLabelText('Set 2 reps'));
+  await user.click(b.getByLabelText('Set 2 weight')); // leaves the reps empty
+  expect(b.getByLabelText('Set 2 reps')).toHaveValue('7');
+  expect(b.getByRole('button', { name: 'Done set 2' })).toHaveAttribute('aria-pressed', 'true');
+  await user.clear(b.getByLabelText('Set 2 reps'));
+  await user.type(b.getByLabelText('Set 2 reps'), '6');
+  await user.click(screen.getByRole('button', { name: 'Finish' }));
+  await screen.findByRole('heading', { name: /done/ });
+  expect((await stored(w.id)).entries[0]!.sets.map((x) => [x.reps, x.done])).toEqual([[8, true], [6, true]]);
+});
+test('a set that is not ticked can have its reps emptied', async () => {
+  await history();
+  const w = await start();
+  renderAt(`#/workout/${w.id}`);
+  const b = within(await exerciseRegion('Bench'));
   await user.clear(b.getByLabelText('Set 1 reps'));
-  expect(b.getByRole('button', { name: 'Done set 1' })).toHaveAttribute('aria-pressed', 'true'); // still typing
   await user.tab();
-  expect(b.getByRole('button', { name: 'Done set 1' })).toHaveAttribute('aria-pressed', 'false');
-  await waitFor(async () => {
-    const [first] = (await stored(w.id)).entries[0]!.sets;
-    expect([first!.done, first!.reps]).toEqual([false, undefined]);
-  });
+  await waitFor(async () => expect((await stored(w.id)).entries[0]!.sets[0]!.reps).toBeUndefined());
 });
 test('a warm-up can be ticked without reps', async () => {
   const w = await start();
@@ -389,6 +400,26 @@ test('when Finish is forgotten until the next morning, the workout ends at its l
   vi.setSystemTime(new Date('2026-11-24T08:30:00Z'));
   await user.click(screen.getByRole('button', { name: 'Finish' }));
   expect(await screen.findByRole('heading', { name: 'Upper A · done · 65 min' })).toBeInTheDocument();
+});
+test('Finish an hour or more after the last set asks which it was: forgotten, or still going', async () => {
+  await history();
+  const run = async (answer: string) => {
+    const w = await start('2026-11-23T18:00:00Z');
+    const view = renderAt(`#/workout/${w.id}`);
+    const b = within(await exerciseRegion('Bench'));
+    vi.setSystemTime(new Date('2026-11-23T18:45:00Z'));
+    await user.click(b.getByRole('button', { name: 'Done set 1' }));
+    vi.setSystemTime(new Date('2026-11-23T19:55:00Z')); // 70 minutes on the bike, or at home on the sofa
+    await user.click(screen.getByRole('button', { name: 'Finish' }));
+    const ask = await screen.findByRole('dialog', { name: 'Did it end at 18:45?' });
+    expect(ask).toHaveTextContent('That was your last ticked set, 1 h 10 min ago.');
+    await user.click(within(ask).getByRole('button', { name: answer }));
+    const title = (await screen.findByRole('heading', { name: /done/ })).textContent;
+    view.unmount();
+    return title;
+  };
+  expect(await run('Yes, at 18:45')).toBe('Upper A · done · 45 min');
+  expect(await run('No, just now')).toBe('Upper A · done · 115 min');
 });
 test('a note typed just before switching kg / lb is kept', async () => {
   const w = await start();
@@ -433,4 +464,18 @@ test('the same exercise in kg and in lb shows the last time of each', async () =
   const [inKg, inLb] = await screen.findAllByRole('region', { name: 'Bench' });
   expect(await within(inKg!).findByText('Last: 60×8')).toBeInTheDocument();
   expect(await within(inLb!).findByText('Last: 135×8')).toBeInTheDocument();
+});
+test('a note still being typed is kept when the screen is left by a swipe', async () => {
+  window.history.replaceState(null, '', '#/workouts');
+  const w = await start();
+  const view = renderAt('#/workouts');
+  await user.click(await screen.findByRole('link', { name: 'Resume Upper A' }));
+  const b = within(await exerciseRegion('Raise'));
+  await user.type(b.getByLabelText('Note'), 'seat 4');
+  act(() => window.history.back()); // the box is never left: the whole screen goes
+  await screen.findByRole('heading', { name: 'Workouts' });
+  await waitFor(async () => expect((await db.exercises.get(raise.id))!.note).toBe('seat 4'));
+  expect((await db.exercises.get(bench.id))!.note).toBe('elbows in');
+  expect(w.id).toBeTruthy();
+  view.unmount();
 });

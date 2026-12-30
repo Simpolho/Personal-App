@@ -1,6 +1,7 @@
 import { nowIso } from '../domain/dates';
 import { cleanUpUnits, MUSCLE_GROUPS } from '../domain/workouts';
 import { db } from './db';
+import { correctUsdaCopies } from './foods';
 import type { BaseRecord, Exercise, Routine, Settings, Workout } from './types';
 
 /** Units a backup may hold: plates and bodyweight come from older versions and are cleaned up on import. */
@@ -189,7 +190,7 @@ export async function importAll(file: unknown): Promise<{ added: number; updated
   const records = cleanBackupUnits(readRecords(file));
   const result = { added: 0, updated: 0, skipped: 0 };
   const tables = RECORD_TABLES.map((name) => db.table<BaseRecord, string>(name));
-  await db.transaction('rw', tables, async () => {
+  await db.transaction('rw', [...tables, db.tableFoods], async () => {
     for (const name of RECORD_TABLES) {
       const table = db.table<BaseRecord, string>(name);
       for (const incoming of records[name]) {
@@ -205,6 +206,7 @@ export async function importAll(file: unknown): Promise<{ added: number; updated
         }
       }
     }
+    await correctUsdaCopies(await db.tableFoods.where('id').startsWith('usda:').toArray());
   });
   return result;
 }

@@ -1,6 +1,9 @@
 import { beforeEach, expect, test } from 'vitest';
+import { exportAll, importAll } from '../db/backup';
 import { db, resetDb } from '../db/db';
+import { saveFood } from '../db/foods';
 import { searchAll } from '../db/search';
+import type { Nutrients } from '../domain/nutrients';
 import { ensureTablesLoaded, parseTableFile, TABLES_VERSION, type TableFile } from './tables';
 
 beforeEach(() => resetDb());
@@ -50,4 +53,56 @@ test('an old copy of a table file (cached by the browser from before an update) 
   expect(await db.tableFoods.count()).toBe(0);
   expect(await ensureTablesLoaded(fakeFetch)).toBe('loaded');
   expect(await ensureTablesLoaded(fakeFetch)).toBe('already');
+});
+test('an update that only half arrives keeps the tables that were there, and is tried again', async () => {
+  await db.tableFoods.bulkPut(parseTableFile({ ...file, foods: [['insa:1', 'Antigo', '100g', [1, null, null, null, null, null, null, null], []]] }));
+  await db.meta.put({ key: 'tablesVersion', value: '2026-01' });
+  const flaky = (async (url: string) => {
+    if (url.endsWith('usda.json')) throw new TypeError('network');
+    return new Response(JSON.stringify(file));
+  }) as typeof fetch;
+  await ensureTablesLoaded(flaky);
+  expect((await db.tableFoods.toArray()).map((f) => f.name)).toEqual(['Antigo']);
+  await ensureTablesLoaded(fakeFetch);
+  expect((await db.tableFoods.toArray()).map((f) => f.name)).toEqual(['Açúcar branco']);
+});
+
+const berries: TableFile = {
+  version: TABLES_VERSION,
+  source: 'usda',
+  foods: [
+    ['usda:167755', 'Raspberries, raw', '100g', [52, 1.2, 5.44, 0.65, 6.5, 4.42, 0.019, 0.003], []],
+    ['usda:2346411', 'Blueberries, raw', '100g', [63.9, 0.703, 12.172, 0.306, 2.4, 9.356, null, 0], []],
+  ],
+};
+const newTables = (async (url: string) => (url.endsWith('usda.json') ? new Response(JSON.stringify(berries)) : new Response('', { status: 404 }))) as typeof fetch;
+/** What "Duplicate to edit" made of the old table's foods: fibre in the carbs, two decimals. */
+const oldCopy = (name: string, change: Nutrients = {}) =>
+  saveFood({ name, basis: '100g', nutrients: { kcal: 52, protein: 1.2, carbs: 11.94, fat: 0.65, fibre: 6.5, sugars: 4.42, saturatedFat: 0.02, salt: 0, ...change }, servings: [] });
+
+test('copies made of USDA foods get the corrected carbs too, whatever they were renamed to', async () => {
+  const copy = await oldCopy('Framboesas');
+  const noFibre = await saveFood({ name: 'Mirtilos', basis: '100g', nutrients: { kcal: 63.9, protein: 0.7, carbs: 14.57, fat: 0.31, sugars: 9.36, salt: 0 }, servings: [] });
+  await ensureTablesLoaded(newTables);
+  expect((await db.foods.get(copy.id))!.nutrients).toEqual({ ...copy.nutrients, carbs: 5.44 });
+  expect((await db.foods.get(noFibre.id))!.nutrients).toEqual({ ...noFibre.nutrients, carbs: 12.17, fibre: 2.4 });
+});
+test('foods with any number of their own are left alone, and a corrected copy is never corrected twice', async () => {
+  const edited = await oldCopy('Framboesas', { kcal: 55 });
+  const label = await oldCopy('Framboesas do Continente', { carbs: 5.4 });
+  const scanned = await saveFood({ name: 'Polpa', source: 'off', basis: '100g', nutrients: edited.nutrients, servings: [] });
+  const copy = await oldCopy('Raspberries, raw');
+  await ensureTablesLoaded(newTables);
+  await db.meta.delete('tablesVersion');
+  await ensureTablesLoaded(newTables);
+  const carbs = async (id: string) => (await db.foods.get(id))!.nutrients.carbs;
+  expect([await carbs(edited.id), await carbs(label.id), await carbs(scanned.id), await carbs(copy.id)]).toEqual([11.94, 5.4, 11.94, 5.44]);
+});
+test('a copy restored from an older backup is corrected as well', async () => {
+  await oldCopy('Framboesas');
+  const backup = JSON.parse(JSON.stringify(await exportAll()));
+  await resetDb();
+  await ensureTablesLoaded(newTables);
+  await importAll(backup);
+  expect((await db.foods.toArray()).map((f) => f.nutrients.carbs)).toEqual([5.44]);
 });

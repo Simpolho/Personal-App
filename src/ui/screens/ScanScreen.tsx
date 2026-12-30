@@ -176,6 +176,7 @@ export function ScanScreen() {
             <input
               className={input}
               inputMode="numeric"
+              data-keep-digits
               autoComplete="off"
               placeholder="Or type the numbers"
               value={typed}

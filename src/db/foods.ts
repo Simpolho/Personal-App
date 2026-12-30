@@ -3,7 +3,7 @@ import { nowIso } from '../domain/dates';
 import { NUTRIENT_KEYS, type Nutrients, type Serving } from '../domain/nutrients';
 import { db } from './db';
 import { isLive, softDeleted, touched } from './records';
-import type { BaseRecord, Food, FoodLike, FoodUsage } from './types';
+import type { BaseRecord, Food, FoodLike, FoodUsage, TableFood } from './types';
 
 export function isTableRef(ref: string): boolean {
   return ref.startsWith('usda:') || ref.startsWith('insa:');
@@ -127,6 +127,39 @@ export async function duplicateFood(ref: string): Promise<Food> {
     nutrients: source.nutrients,
     servings: source.servings,
   });
+}
+
+const cents = (n: number) => Math.round(n * 100) / 100;
+
+/**
+ * Until December 2026 the USDA table counted fibre as carbs, and so did foods made from it with
+ * "Duplicate to edit". This takes the fibre out of the copies whose numbers were left as they were,
+ * which is how they are recognized: every value is still the USDA food's, to two decimals. A food
+ * already corrected, or with any number of its own, doesn't match and stays as it is.
+ */
+export async function correctUsdaCopies(tableFoods: TableFood[]): Promise<void> {
+  const copies = (await db.foods.toArray()).filter((f) => isLive(f) && f.source === 'custom' && f.basis === '100g');
+  if (copies.length === 0) return;
+  const originals = new Map<number, TableFood[]>(); // by calories, to look up quickly
+  for (const t of tableFoods) {
+    if (t.source !== 'usda' || !t.nutrients.fibre || t.nutrients.carbs === undefined) continue;
+    const kcal = cents(t.nutrients.kcal ?? 0);
+    originals.set(kcal, [...(originals.get(kcal) ?? []), t]);
+  }
+  const same = (a: number | undefined, b: number | undefined) => (a === undefined || b === undefined ? a === b : Math.abs(a - b) < 0.0101);
+  for (const copy of copies) {
+    const n = copy.nutrients;
+    const original = originals.get(cents(n.kcal ?? 0))?.find(
+      ({ nutrients: t }) =>
+        same(n.carbs, t.carbs! + t.fibre!) &&
+        // Some USDA foods had no fibre value then, so their copies have none.
+        (n.fibre === undefined || same(n.fibre, t.fibre)) &&
+        (['protein', 'fat', 'sugars', 'saturatedFat', 'salt'] as const).every((key) => same(n[key], t[key])),
+    );
+    if (!original) continue;
+    const { carbs, fibre } = original.nutrients;
+    await db.foods.put(touched({ ...copy, nutrients: { ...n, carbs: cents(carbs!), fibre: cents(fibre!) } }));
+  }
 }
 
 export async function deleteFood(id: string): Promise<void> {

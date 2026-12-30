@@ -1,4 +1,4 @@
-import { btnDanger, btnSecondary } from '../styles';
+import { btnDanger, btnPrimary, btnSecondary } from '../styles';
 
 /** In-app confirmation (never window.confirm, which Home Screen web apps handle badly). */
 export function ConfirmDialog({
@@ -6,6 +6,7 @@ export function ConfirmDialog({
   message,
   confirmLabel,
   cancelLabel = 'Cancel',
+  safe = false,
   onConfirm,
   onCancel,
 }: {
@@ -13,6 +14,8 @@ export function ConfirmDialog({
   message?: string;
   confirmLabel: string;
   cancelLabel?: string;
+  /** The confirm button deletes or discards nothing, so it isn't red. */
+  safe?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
@@ -30,7 +33,7 @@ export function ConfirmDialog({
           <button type="button" className={btnSecondary} onClick={onCancel}>
             {cancelLabel}
           </button>
-          <button type="button" className={btnDanger} onClick={onConfirm}>
+          <button type="button" className={safe ? btnPrimary : btnDanger} onClick={onConfirm}>
             {confirmLabel}
           </button>
         </div>

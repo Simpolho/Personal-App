@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { db, resetDb } from '../../db/db';
 import { createMeal, getDay, logFood, quickAdd } from '../../db/log';
@@ -173,4 +173,28 @@ test('a saved meal that cannot be repeated says which food is the problem', asyn
   await user.click(await screen.findByRole('button', { name: /^Toast/ }));
   expect(await screen.findByRole('alert')).toHaveTextContent('“Toast” wasn\'t added: Bread no longer has the serving “1 slice”.');
   expect((await getDay('2026-11-17')).meals).toEqual([]);
+});
+test('a meal name still being typed is kept when the screen is left by a swipe', async () => {
+  const m = await createMeal('2026-11-16');
+  await quickAdd(m.id, 'Eggs', { kcal: 200 });
+  window.history.replaceState(null, '', '#/day/2026-11-16');
+  renderAt('#/day/2026-11-16');
+  await user.click(await screen.findByRole('link', { name: /Meal 1/ }));
+  const name = await screen.findByLabelText('Meal name');
+  await user.clear(name);
+  await user.type(name, 'Breakfast');
+  act(() => window.history.back());
+  expect(await screen.findByRole('heading', { name: 'Breakfast · 10:00' })).toBeInTheDocument();
+});
+test('a meal name that was emptied, or only looked at, stays as it was', async () => {
+  const m = await createMeal('2026-11-16');
+  await quickAdd(m.id, 'Eggs', { kcal: 200 });
+  const view = renderAt(`#/meal/${m.id}`);
+  await user.clear(await screen.findByLabelText('Meal name'));
+  await user.tab();
+  expect(screen.getByLabelText('Meal name')).toHaveValue('Meal 1');
+  await user.clear(screen.getByLabelText('Meal name'));
+  view.unmount();
+  await new Promise((r) => setTimeout(r, 30));
+  expect((await getDay('2026-11-16')).meals[0]!.meal.name).toBe('Meal 1');
 });

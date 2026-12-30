@@ -6,6 +6,7 @@ import {
   formatElapsed,
   formatLast,
   formatTarget,
+  forgottenSince,
   isPastLog,
   MUSCLE_GROUPS,
   noteTicks,
@@ -229,13 +230,19 @@ const minutesWhenFinished = (w: Workout, time: string) => (Date.parse(endOf(w, a
 
 test('a workout ends when Finish is tapped', () => {
   expect(minutesWhenFinished(tickedAt('18:20', '19:05'), '19:06')).toBe(66);
-  expect(minutesWhenFinished(tickedAt('18:20', '19:05'), '20:00')).toBe(120); // still there: a ride, a stretch
+  expect(minutesWhenFinished(tickedAt('18:20', '19:05'), '20:15')).toBe(135); // a ride after the weights
   expect(minutesWhenFinished(tickedAt('20:30'), '20:31')).toBe(151); // everything ticked at the end
 });
-test('if Finish was forgotten, it ended at the last tick', () => {
-  expect(minutesWhenFinished(tickedAt('18:20', '19:05'), '21:30')).toBe(65);
+test('hours after the last tick, Finish was forgotten: it ended at that tick', () => {
+  expect(minutesWhenFinished(tickedAt('18:20', '19:05'), '23:30')).toBe(65);
   expect(minutesWhenFinished(tickedAt('18:20', '19:05'), '24T08:30')).toBe(65);
   expect(minutesWhenFinished(tickedAt('18:20', '19:05', '24T08:29'), '24T08:30')).toBe(65); // a set ticked the next morning is a correction
+});
+test('one to three hours after the last tick it could be either, so the screen asks', () => {
+  const w = tickedAt('18:20', '19:05');
+  expect(['19:06', '20:05', '20:06', '22:05', '22:06'].map((t) => forgottenSince(w, at(t)))).toEqual([null, null, at('19:05'), at('19:05'), null]);
+  expect(forgottenSince({ ...w, past: true }, at('21:00'))).toBeNull();
+  expect(forgottenSince({ ...w, lastTickAt: undefined }, at('20:30'))).toBeNull();
 });
 test("if there's no telling when it ended, it has no length", () => {
   expect(minutesWhenFinished(tickedAt('24T08:29'), '24T08:30')).toBe(0);

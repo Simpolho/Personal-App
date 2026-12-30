@@ -70,3 +70,9 @@ test('table foods with the same name are listed once: the one used before, else 
   await recordUsage('usda:3', 100, 'g');
   expect((await searchAll('raspberries')).map((r) => r.ref)).toEqual(['usda:3']);
 });
+test('names that differ only in a sign are different foods', async () => {
+  await db.tableFoods.bulkPut([table('insa:714', 'Vinho tinto <12,5% vol.'), table('insa:715', 'Vinho tinto ≥12,5% vol.')]);
+  expect((await searchAll('vinho')).map((r) => r.ref).sort()).toEqual(['insa:714', 'insa:715']);
+  await recordUsage('insa:714', 150, 'ml');
+  expect((await searchAll('vinho')).map((r) => r.ref)).toEqual(['insa:714', 'insa:715']);
+});

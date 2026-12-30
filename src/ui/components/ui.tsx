@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ConfirmDialog } from './ConfirmDialog';
 
@@ -24,8 +24,8 @@ export function ScreenFrame({ header, footer, children }: { header: ReactNode; f
 }
 
 /**
- * A screen with a title and an optional Back. With `unsaved` (a form with changes), Back asks
- * before leaving, so nothing typed is lost by accident.
+ * A screen with a title and an optional Back. With `unsaved` (a form with changes), Back and swiping
+ * back ask before leaving, so nothing typed is lost by accident.
  */
 export function Screen({
   title,
@@ -42,6 +42,24 @@ export function Screen({
 }) {
   const navigate = useNavigate();
   const [leaving, setLeaving] = useState(false);
+
+  // A swipe from the edge moves through the phone's history without asking anyone. While there are
+  // changes, the router isn't told, the step is undone, and the question is asked.
+  useEffect(() => {
+    if (!unsaved) return;
+    const place = (state: unknown) => (state as { idx?: number } | null)?.idx; // the router numbers every step
+    const here = place(window.history.state);
+    const onPop = (event: PopStateEvent) => {
+      event.stopImmediatePropagation();
+      const there = place(event.state);
+      if (there === here) return; // back on the form
+      window.history.go(here !== undefined && there !== undefined ? here - there : 1);
+      setLeaving(true);
+    };
+    window.addEventListener('popstate', onPop, true);
+    return () => window.removeEventListener('popstate', onPop, true);
+  }, [unsaved]);
+
   return (
     <ScreenFrame
       footer={footer}

@@ -5,10 +5,11 @@ import { db } from '../../db/db';
 import { isLive } from '../../db/records';
 import type { Exercise, ExerciseUnit, Workout, WorkoutEntry, WorkoutSet } from '../../db/types';
 import { deleteWorkout, lastSetsFor, saveWorkout, setExerciseNote, setExerciseUnit } from '../../db/workouts';
-import { formatDayLabel, nowIso } from '../../domain/dates';
+import { formatDayLabel, localTime, nowIso } from '../../domain/dates';
 import {
   endOf,
   finishedVersion,
+  forgottenSince,
   formatElapsed,
   formatLast,
   formatTarget,
@@ -24,6 +25,7 @@ import { btnDanger, btnDone, btnSecondary, card, errorText } from '../styles';
 import { DateBox } from '../components/DateBox';
 import { UnitSwitch } from '../components/UnitSwitch';
 import { historyPath } from '../exerciseLinks';
+import { useSaveOnLeave } from '../useSaveOnLeave';
 import { useToday } from '../useToday';
 
 /** Moves an ISO time by whole local days, keeping the time of day. */
@@ -98,6 +100,7 @@ function NumberBox({
 function NoteBox({ exercise }: { exercise: Exercise }) {
   const [text, setText] = useState(exercise.note);
   const [focused, setFocused] = useState(false);
+  const { typed, left } = useSaveOnLeave((note) => void setExerciseNote(exercise.id, note.trim()));
   useEffect(() => {
     if (!focused) setText(exercise.note);
   }, [exercise.note, focused]);
@@ -108,10 +111,13 @@ function NoteBox({ exercise }: { exercise: Exercise }) {
       className="min-h-11 w-full rounded-lg bg-warn/10 px-3 text-sm text-warn placeholder:text-warn/75 focus:outline-none focus:ring-2 focus:ring-warn"
       value={text}
       onFocus={() => setFocused(true)}
-      onChange={(e) => setText(e.target.value)}
+      onChange={(e) => {
+        setText(e.target.value);
+        typed(e.target.value);
+      }}
       onBlur={() => {
         setFocused(false);
-        if (text.trim() !== exercise.note) void setExerciseNote(exercise.id, text.trim());
+        left();
       }}
     />
   );
@@ -172,9 +178,11 @@ function SetRow({
           inputMode="numeric"
           className={`${setBox} w-14`}
           onValue={(value) => {
-            setAskReps(false);
             const next = { ...set, reps: value };
-            onChange({ ...next, done: set.done && canBeDone(next) });
+            // A ticked set keeps its reps: if the box is left empty, the number comes back.
+            if (set.done && !canBeDone(next)) return;
+            setAskReps(false);
+            onChange(next);
           }}
         />
         <button
@@ -367,6 +375,7 @@ export function WorkoutScreen() {
   const [removing, setRemoving] = useState<WorkoutEntry | null>(null);
   const [now, setNow] = useState(() => new Date());
   const [dateError, setDateError] = useState('');
+  const [lastSet, setLastSet] = useState<{ at: string; minutesAgo: number } | null>(null);
   const today = useToday();
 
   useEffect(() => {
@@ -452,11 +461,15 @@ export function WorkoutScreen() {
     return () => document.removeEventListener('visibilitychange', onVisible);
   }, []);
 
-  async function finish() {
+  /** Finishes now, or at `endedAt` once the person has said when it ended. */
+  async function finish(endedAt?: string) {
     const w = latest.current;
     if (!w || finishing.current) return;
-    const finished = finishedVersion(w, endOf(w, nowIso()));
+    const at = nowIso();
+    const finished = finishedVersion(w, endedAt ?? endOf(w, at));
     if (!finished) return setDialog('discard');
+    const forgotten = endedAt === undefined ? forgottenSince(w, at) : null;
+    if (forgotten) return setLastSet({ at: forgotten, minutesAgo: Math.round((Date.parse(at) - Date.parse(forgotten)) / 60_000) });
     // From the screen's own copy, through the same queue, so a save that failed earlier can't lose sets.
     finishing.current = true;
     enqueue(finished);
@@ -611,6 +624,23 @@ export function WorkoutScreen() {
             update((w) => ({ ...w, entries: w.entries.filter((e) => e.id !== gone) }));
             setRemoving(null);
             setMenuFor(null);
+          }}
+        />
+      )}
+      {lastSet && (
+        <ConfirmDialog
+          title={`Did it end at ${localTime(new Date(lastSet.at))}?`}
+          message={`That was your last ticked set, ${Math.floor(lastSet.minutesAgo / 60)} h ${lastSet.minutesAgo % 60} min ago.`}
+          confirmLabel={`Yes, at ${localTime(new Date(lastSet.at))}`}
+          cancelLabel="No, just now"
+          safe
+          onCancel={() => {
+            setLastSet(null);
+            void finish(nowIso());
+          }}
+          onConfirm={() => {
+            setLastSet(null);
+            void finish(lastSet.at);
           }}
         />
       )}

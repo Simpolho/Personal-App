@@ -70,16 +70,23 @@ function Screens() {
 /**
  * iOS keeps a Home Screen app suspended for days. When it comes back on a new date and the
  * screen belonged to the old "today" (that day, or one of its meals), go to Home (always today),
- * so food is not logged on yesterday. Screens of earlier days are left where they are.
+ * so food is not logged on yesterday. A food or recipe opened from there stays, with anything
+ * typed, but no longer leads back to it. Screens of earlier days are left where they are.
  */
 function NewDayWatcher() {
   const location = useLocation();
   const navigate = useNavigate();
-  const path = useRef(location.pathname);
-  path.current = location.pathname;
+  const place = useRef(location);
+  place.current = location;
   const seen = useRef(localDate(new Date()));
 
   useEffect(() => {
+    /** The date a day's or a meal's address belongs to. */
+    const dateOf = async (path: string): Promise<string | undefined> => {
+      const mealId = /^\/meal\/([^/?]+)/.exec(path)?.[1];
+      if (mealId) return (await db.meals.get(mealId))?.date;
+      return /^\/day\/(\d{4}-\d{2}-\d{2})/.exec(path)?.[1];
+    };
     const check = async () => {
       if (document.visibilityState === 'hidden') {
         seen.current = localDate(new Date());
@@ -89,11 +96,18 @@ function NewDayWatcher() {
       const now = localDate(new Date());
       seen.current = now;
       if (before === now) return;
-      const current = path.current;
-      let screenDate = /^\/day\/(\d{4}-\d{2}-\d{2})/.exec(current)?.[1];
-      const mealId = /^\/meal\/([^/]+)/.exec(current)?.[1];
-      if (!screenDate && mealId) screenDate = (await db.meals.get(mealId))?.date;
-      if (screenDate === before && path.current === current) navigate('/', { replace: true });
+      const current = place.current;
+      const params = new URLSearchParams(current.search);
+      // A food being added carries `meal`; recipes carry the address they were opened from.
+      const [mealId, from] = [params.get('meal'), params.get('from')];
+      const own = await dateOf(current.pathname);
+      const carried = mealId ? await dateOf(`/meal/${mealId}`) : from ? await dateOf(from) : undefined;
+      if (place.current !== current) return; // moved on meanwhile
+      if (own === before) return navigate('/', { replace: true });
+      if (carried === before) {
+        params.delete(mealId ? 'meal' : 'from');
+        navigate({ pathname: current.pathname, search: params.toString() }, { replace: true, state: current.state });
+      }
     };
     const onChange = () => void check();
     document.addEventListener('visibilitychange', onChange);

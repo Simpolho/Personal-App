@@ -62,10 +62,8 @@ export function finishedVersion(w: Workout, finishedAt: string): Workout | null 
 }
 
 const HOUR_MS = 3_600_000;
-/** A tick this long after the one before isn't the same training: it's a correction made later. */
+/** This long after a tick the training was over: a later tick is a correction, and Finish was forgotten. */
 const SAME_TRAINING_MS = 3 * HOUR_MS;
-/** Finish tapped this long after the last tick was forgotten at the time. */
-const FORGOTTEN_MS = HOUR_MS;
 const between = (from: string, to: string) => Date.parse(to) - Date.parse(from);
 const ticks = (w: Workout) => w.entries.reduce((n, e) => n + e.sets.filter((s) => s.done).length, 0);
 
@@ -81,13 +79,23 @@ export function isPastLog(w: Workout): boolean {
 }
 
 /**
- * When a workout ended, if Finish is tapped `now`: now, or its last tick if Finish was forgotten.
+ * When a workout ended, if Finish is tapped `now`: now, or its last tick if that was hours ago.
  * Its start, meaning "no length", for one logged afterwards or when there's no telling.
  */
 export function endOf(w: Workout, now: string): string {
   if (isPastLog(w)) return w.startedAt;
-  if (!w.lastTickAt) return between(w.startedAt, now) > SAME_TRAINING_MS ? w.startedAt : now;
-  return between(w.lastTickAt, now) > FORGOTTEN_MS ? w.lastTickAt : now;
+  const last = w.lastTickAt ?? w.startedAt;
+  return between(last, now) > SAME_TRAINING_MS ? last : now;
+}
+
+/**
+ * The last tick, when Finish comes one to three hours after it: forgotten, or still going (a ride
+ * after the weights)? Only the person knows, so the screen asks. Null when there's nothing to ask.
+ */
+export function forgottenSince(w: Workout, now: string): string | null {
+  if (isPastLog(w) || !w.lastTickAt) return null;
+  const gap = between(w.lastTickAt, now);
+  return gap > HOUR_MS && gap <= SAME_TRAINING_MS ? w.lastTickAt : null;
 }
 
 /** Done, not a warm-up, and with reps: the sets that count. */

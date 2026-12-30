@@ -44,11 +44,13 @@ const byCreated = (a: { createdAt: string }, b: { createdAt: string }) =>
 
 /** New meal on `date` (the date on screen, whatever the clock says), named "Meal N", timed now. */
 export async function createMeal(date: string, now: Date = new Date()): Promise<Meal> {
-  const names = (await liveMeals(date)).map((m) => m.name);
-  const meal: Meal = newRecord({ date, name: nextMealName(names), time: localTime(now) });
-  await db.meals.add(meal);
-  await keepDayKind(date);
-  return meal;
+  return db.transaction('rw', db.meals, db.days, db.routines, async () => {
+    const names = (await liveMeals(date)).map((m) => m.name);
+    const meal: Meal = newRecord({ date, name: nextMealName(names), time: localTime(now) });
+    await db.meals.add(meal);
+    await keepDayKind(date);
+    return meal;
+  });
 }
 
 async function updateMeal(id: string, change: Partial<Pick<Meal, 'name' | 'time'>>): Promise<void> {

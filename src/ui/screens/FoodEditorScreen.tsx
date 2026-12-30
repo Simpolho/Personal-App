@@ -12,6 +12,7 @@ import { Field, Screen } from '../components/ui';
 import { formatNumber } from '../format';
 import { NUTRIENT_LABELS } from '../labels';
 import { btnDanger, btnPrimary, btnSecondary, card, errorText, input } from '../styles';
+import { useChanged } from '../useChanged';
 
 type ServingRow = { label: string; grams: string };
 
@@ -86,6 +87,7 @@ function FoodForm({
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const unsaved = useChanged({ name, brand, basis, values, servings });
 
   const unit = basis === '100g' ? 'g' : 'ml';
   const addPath = mealId ? `/meal/${mealId}/add` : '/';
@@ -137,7 +139,7 @@ function FoodForm({
   }
 
   return (
-    <Screen title={draft ? 'Check the label' : existing ? 'Edit food' : 'New food'} back={back}>
+    <Screen title={draft ? 'Check the label' : existing ? 'Edit food' : 'New food'} back={back} unsaved={unsaved}>
       {note && (
         <div className="space-y-2 rounded-xl bg-warn/15 p-3 text-sm text-warn ring-1 ring-warn/30">
           <p role="note">{note}</p>

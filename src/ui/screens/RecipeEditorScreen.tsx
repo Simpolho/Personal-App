@@ -13,6 +13,7 @@ import { Field, Screen } from '../components/ui';
 import { formatNumber, formatWhole } from '../format';
 import { recipesPath } from '../recipeLinks';
 import { btnDanger, btnPrimary, card, errorText, input, row } from '../styles';
+import { useChanged } from '../useChanged';
 
 type Ingredient = { foodRef: string; name: string; unit: 'g' | 'ml'; nutrients: Nutrients; grams: string };
 
@@ -36,6 +37,7 @@ function RecipeForm({ existing, startIngredients, back }: { existing: Recipe | n
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const unsaved = useChanged({ name, portions, ingredients });
 
   const searching = normalize(query).length >= 2;
   const results = useLiveQuery(
@@ -74,7 +76,7 @@ function RecipeForm({ existing, startIngredients, back }: { existing: Recipe | n
   }
 
   return (
-    <Screen title={existing ? 'Edit recipe' : 'New recipe'} back={back}>
+    <Screen title={existing ? 'Edit recipe' : 'New recipe'} back={back} unsaved={unsaved}>
       <div className="grid grid-cols-[1fr_6rem] gap-3">
         <Field label="Recipe name">
           <input className={input} value={name} onChange={(e) => { setName(e.target.value); setError(''); }} />

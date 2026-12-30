@@ -9,6 +9,7 @@ import { parseLift, parseReps } from '../../domain/workouts';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { Field, Screen } from '../components/ui';
 import { btnDanger, btnPrimary, btnSecondary, card, errorText, input, sectionTitle, select } from '../styles';
+import { useChanged } from '../useChanged';
 
 const BACK = '/workouts/routines';
 /** Checkbox order Mon … Sun, with JavaScript's day numbers (0 = Sunday). */
@@ -42,6 +43,7 @@ function RoutineForm({ existing }: { existing: Routine | null }) {
   const [items, setItems] = useState<ItemDraft[]>(() => (existing?.items ?? []).map(toDraft));
   const [error, setError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
+  const unsaved = useChanged({ name, weekdays: [...weekdays].sort(), items });
   const nameOf = (exerciseId: string) => exercises?.find((e) => e.id === exerciseId)?.name ?? 'Exercise';
 
   const change = (key: string, patch: Partial<ItemDraft>) => {
@@ -74,7 +76,7 @@ function RoutineForm({ existing }: { existing: Routine | null }) {
   }
 
   return (
-    <Screen title={existing ? existing.name : 'New routine'} back={BACK}>
+    <Screen title={existing ? existing.name : 'New routine'} back={BACK} unsaved={unsaved}>
       <section className={`${card} space-y-3 p-4`}>
         <Field label="Name">
           <input className={input} value={name} onChange={(e) => setName(e.target.value)} />

@@ -5,12 +5,14 @@ export function ConfirmDialog({
   title,
   message,
   confirmLabel,
+  cancelLabel = 'Cancel',
   onConfirm,
   onCancel,
 }: {
   title: string;
   message?: string;
   confirmLabel: string;
+  cancelLabel?: string;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
@@ -26,7 +28,7 @@ export function ConfirmDialog({
         {message && <p className="text-muted">{message}</p>}
         <div className="grid grid-cols-2 gap-2">
           <button type="button" className={btnSecondary} onClick={onCancel}>
-            Cancel
+            {cancelLabel}
           </button>
           <button type="button" className={btnDanger} onClick={onConfirm}>
             {confirmLabel}

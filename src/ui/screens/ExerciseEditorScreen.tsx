@@ -10,6 +10,7 @@ import { Field, Screen } from '../components/ui';
 import { WEIGHT_UNIT_NAMES } from '../labels';
 import { btnDanger, btnPrimary, card, errorText, input, select } from '../styles';
 import { historyPath } from '../exerciseLinks';
+import { useChanged } from '../useChanged';
 
 const BACK = '/workouts/routines';
 
@@ -25,6 +26,7 @@ function ExerciseForm({ existing }: { existing: Exercise | null }) {
   const [note, setNote] = useState(existing?.note ?? '');
   const [error, setError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
+  const unsaved = useChanged({ name, muscle, unit, eachSide, note });
 
   async function save() {
     const trimmed = name.trim();
@@ -49,7 +51,7 @@ function ExerciseForm({ existing }: { existing: Exercise | null }) {
   }
 
   return (
-    <Screen title={existing ? existing.name : 'New exercise'} back={back}>
+    <Screen title={existing ? existing.name : 'New exercise'} back={back} unsaved={unsaved}>
       <section className={`${card} space-y-3 p-4`}>
         <Field label="Name">
           <input className={input} value={name} onChange={(e) => setName(e.target.value)} />

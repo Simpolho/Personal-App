@@ -90,3 +90,11 @@ test('a question closes the keyboard, which would cover it', async () => {
   await screen.findByRole('dialog');
   expect(name).not.toHaveFocus();
 });
+test('a question is a layer of the screen itself: over the header and footer, not inside the part that scrolls', async () => {
+  const name = await openFromList();
+  await user.type(name, 'Legs');
+  await user.click(screen.getByRole('link', { name: 'Back' }));
+  const question = await screen.findByRole('dialog');
+  expect(question.closest('main')).toBeNull();
+  expect(question.parentElement).toContainElement(screen.getByRole('link', { name: 'Back' }));
+});

@@ -1,26 +1,31 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { setBackGuard } from '../backGuard';
+import { LayerHost } from '../layer';
 import { ConfirmDialog } from './ConfirmDialog';
 
 /**
  * A screen exactly the display's height: the header and footer are ordinary rows and only the
  * middle scrolls. Nothing is pinned (fixed or sticky): after the keyboard closes, iOS 26 can draw a
  * pinned bar in one place while its taps land in another, so Done and Back stopped responding.
+ * Questions (ConfirmDialog) are drawn into the frame too, over its rows.
  */
 export function ScreenFrame({ header, footer, children }: { header: ReactNode; footer?: ReactNode; children?: ReactNode }) {
+  const [frame, setFrame] = useState<HTMLElement | null>(null);
   return (
-    <div className="mx-auto flex h-dvh max-w-md flex-col">
-      <header className="shrink-0 border-b border-line bg-page pt-[env(safe-area-inset-top)]">{header}</header>
-      <main
-        className={`relative min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-4 ${footer ? 'pb-6' : 'pb-[calc(env(safe-area-inset-bottom)+1.5rem)]'}`}
-      >
-        {children}
-      </main>
-      {footer && (
-        <div className="shrink-0 border-t border-line bg-page px-4 pt-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)]">{footer}</div>
-      )}
-    </div>
+    <LayerHost value={frame}>
+      <div ref={setFrame} className="relative mx-auto flex h-dvh max-w-md flex-col">
+        <header className="shrink-0 border-b border-line bg-page pt-[env(safe-area-inset-top)]">{header}</header>
+        <main
+          className={`relative min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-4 ${footer ? 'pb-6' : 'pb-[calc(env(safe-area-inset-bottom)+1.5rem)]'}`}
+        >
+          {children}
+        </main>
+        {footer && (
+          <div className="shrink-0 border-t border-line bg-page px-4 pt-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)]">{footer}</div>
+        )}
+      </div>
+    </LayerHost>
   );
 }
 

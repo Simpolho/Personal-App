@@ -136,15 +136,14 @@ test('every dropdown uses the shared select box, so it matches the text and date
   expect(offenders).toEqual([]);
 });
 
-test('no screen pins a bar to the top or bottom of the display', () => {
-  // iOS 26 can leave pinned (fixed or sticky) bars drawn in one place but tappable in another after
-  // the keyboard closes, so Done and Back stop working. The confirmation pop-up covers the whole
-  // display, so it can stay fixed.
+test('nothing is pinned to the display', () => {
+  // iOS 26 can leave pinned (fixed or sticky) parts drawn in one place but tappable in another after
+  // the keyboard closes, so Done and Back stop working. A question's buttons would too.
   const pinned = /className=[^\n]*\b(sticky|fixed)\b/;
   const hits: string[] = [];
   for (const file of readdirSync('src/ui', { recursive: true, withFileTypes: false }) as string[]) {
     const path = `src/ui/${file}`;
-    if (!/\.tsx$/.test(path) || /\.test\./.test(path) || path.endsWith('ConfirmDialog.tsx')) continue;
+    if (!/\.tsx$/.test(path) || /\.test\./.test(path)) continue;
     readFileSync(path, 'utf8')
       .split('\n')
       .forEach((line, i) => {

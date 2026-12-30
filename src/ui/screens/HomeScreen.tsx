@@ -125,11 +125,11 @@ export function HomeScreen() {
   }, [today]);
   const day = useLiveQuery(() => getDay(today), [today]);
   const dayTargets = useLiveQuery(() => getDayTargets(today), [today]);
-  const reminder =
-    useLiveQuery(async () => {
-      const lastExportAt = (await db.settings.get('settings'))?.lastExportAt;
-      return backupDue(lastExportAt, lastExportAt ? undefined : await firstEntryAt(), new Date());
-    }, []) ?? false;
+  const reminder = useLiveQuery(async () => {
+    const lastExportAt = (await db.settings.get('settings'))?.lastExportAt;
+    if (!backupDue(lastExportAt, lastExportAt ? undefined : await firstEntryAt(), new Date())) return null;
+    return lastExportAt ? 'Last backup over 14 days ago' : 'No backup yet';
+  }, []);
 
   return (
     <ScreenFrame
@@ -144,7 +144,7 @@ export function HomeScreen() {
     >
         {reminder && (
           <Link to="/settings" className="block rounded-xl bg-warn/15 p-3 text-sm font-medium text-warn ring-1 ring-warn/30">
-            Last backup over 14 days ago — Export now
+            {`${reminder} — Export now`}
           </Link>
         )}
         {active && (

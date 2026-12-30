@@ -94,3 +94,13 @@ test('recipes opened while logging a meal lead back to that meal, on its Recipes
   expect(await screen.findByRole('link', { name: /^Papas/ })).toHaveAttribute('href', expect.stringContaining(`/meal/${meal.id}/recipe/`));
   expect((await getDay('2026-11-16')).meals).toHaveLength(1); // the new meal is still there
 });
+test('recipes opened from the food log lead back to that day', async () => {
+  renderAt('#/day/2026-11-14');
+  await user.click(await screen.findByRole('link', { name: 'Recipes' }));
+  await user.click(await screen.findByRole('link', { name: 'New recipe' }));
+  await screen.findByLabelText('Recipe name');
+  await user.click(screen.getByRole('link', { name: 'Back' }));
+  await screen.findByRole('link', { name: 'New recipe' });
+  await user.click(screen.getByRole('link', { name: 'Back' }));
+  expect(await screen.findByRole('heading', { name: 'Sat 14 Nov' })).toBeInTheDocument();
+});

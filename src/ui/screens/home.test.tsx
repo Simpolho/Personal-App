@@ -1,5 +1,6 @@
 import { act, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, test, vi } from 'vitest';
+import { setLastExportAt } from '../../db/backup';
 import { resetDb } from '../../db/db';
 import { createMeal, quickAdd } from '../../db/log';
 import { addWater, waterTotal } from '../../db/water';
@@ -91,12 +92,16 @@ test('Food log and + Log food lead where they say', async () => {
   await user.click(await screen.findByRole('link', { name: '+ Log food' }));
   expect(await screen.findByRole('button', { name: 'New meal' })).toBeInTheDocument();
 });
-test('the backup reminder shows on Home when a backup is due', async () => {
+test('the backup reminder says whether there has ever been a backup', async () => {
   vi.setSystemTime(new Date('2026-10-01T10:00:00Z'));
   await quickAdd((await createMeal('2026-10-01')).id, undefined, { kcal: 1 });
   vi.setSystemTime(new Date('2026-11-23T10:00:00Z'));
   renderAt('#/');
+  expect(await screen.findByText('No backup yet — Export now')).toBeInTheDocument();
+  await setLastExportAt('2026-11-01T10:00:00.000Z');
   expect(await screen.findByText('Last backup over 14 days ago — Export now')).toBeInTheDocument();
+  await setLastExportAt('2026-11-20T10:00:00.000Z');
+  await waitFor(() => expect(screen.queryByText(/Export now/)).toBeNull());
 });
 test('opening the app after midnight shows the new day, with no water yet', async () => {
   vi.setSystemTime(new Date('2026-11-23T22:00:00Z'));

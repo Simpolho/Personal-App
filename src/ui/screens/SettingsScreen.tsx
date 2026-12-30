@@ -16,6 +16,7 @@ import { formatNumber } from '../format';
 import { NUTRIENT_LABELS } from '../labels';
 import { btnPrimary, btnSecondary, card, errorText, input, sectionTitle } from '../styles';
 import { useSave } from '../useSave';
+import { useToday } from '../useToday';
 
 const okText = 'text-sm font-medium text-good';
 
@@ -25,17 +26,29 @@ const COLUMNS: { id: Column; heading: string; suffix: string }[] = [
   { id: 'rest', heading: 'Rest day', suffix: 'rest day' },
 ];
 
-function TargetsForm({ current, today }: { current: TargetSets | null; today: string }) {
-  const [values, setValues] = useState<Record<Column, Record<TargetKey, string>>>(() => {
-    const start = { main: {}, rest: {} } as Record<Column, Record<TargetKey, string>>;
-    for (const { id } of COLUMNS) {
-      for (const key of TARGET_KEYS) {
-        const value = current?.[id][key];
-        start[id][key] = value === undefined ? '' : formatNumber(value);
-      }
+type TargetText = Record<Column, Record<TargetKey, string>>;
+
+function targetText(sets: TargetSets | null): TargetText {
+  const text = { main: {}, rest: {} } as TargetText;
+  for (const { id } of COLUMNS) {
+    for (const key of TARGET_KEYS) {
+      const value = sets?.[id][key];
+      text[id][key] = value === undefined ? '' : formatNumber(value);
     }
-    return start;
-  });
+  }
+  return text;
+}
+
+function TargetsForm({ current, today }: { current: TargetSets | null; today: string }) {
+  const [values, setValues] = useState(() => targetText(current));
+  const saved = JSON.stringify(current);
+  const [shown, setShown] = useState(saved);
+  // Targets changed elsewhere (restoring a backup) replace what the boxes show, so Save can't put
+  // the old ones back, or turn the restored ones off.
+  if (saved !== shown) {
+    setShown(saved);
+    setValues(targetText(current));
+  }
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const { busy, run } = useSave((text) => setNote({ ok: false, text }));
 
@@ -306,7 +319,7 @@ function StorageSection() {
 }
 
 export function SettingsScreen() {
-  const today = localDate(new Date());
+  const today = useToday();
   const current = useLiveQuery(() => getTargetSetsFor(today), [today]);
   const water = useLiveQuery(() => getWaterSettings(), []);
 

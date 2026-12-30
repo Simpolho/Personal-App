@@ -75,7 +75,7 @@ export function AddFoodScreen() {
       )}
 
       {!searching && tab === 'recipes' && (
-        <Link to={recipesPath(mealId)} className="block px-1 text-sm font-medium text-accent-soft">
+        <Link to={recipesPath(`/meal/${mealId}/add?tab=recipes`)} className="block px-1 text-sm font-medium text-accent-soft">
           Manage recipes
         </Link>
       )}

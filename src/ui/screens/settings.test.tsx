@@ -212,3 +212,17 @@ test('water settings changed elsewhere, such as by restoring a backup, show in t
   expect(screen.getByLabelText('Small water button (ml)')).toHaveValue('330');
   expect(screen.getByLabelText('Large water button (ml)')).toHaveValue('750');
 });
+test('targets restored from a backup show in the form, so Save keeps them', async () => {
+  await setTargets('2026-11-01', { kcal: 2400, protein: 150 }, { kcal: 2100 });
+  const backup = JSON.stringify(await exportAll());
+  await resetDb(); // a new install
+  renderAt('#/settings');
+  const kcal = await screen.findByLabelText('Calories (kcal), training day');
+  expect(kcal).toHaveValue('');
+  await user.upload(screen.getByLabelText('Import backup'), new File([backup], 'b.json', { type: 'application/json' }));
+  await waitFor(() => expect(kcal).toHaveValue('2400'));
+  expect(screen.getByLabelText('Calories (kcal), rest day')).toHaveValue('2100');
+  await user.click(screen.getByRole('button', { name: /Save — applies from today/ }));
+  await waitFor(async () => expect(await db.targets.count()).toBe(2)); // one from the backup, one from today
+  expect(await getTargetSetsFor('2026-11-16')).toEqual({ main: { kcal: 2400, protein: 150 }, rest: { kcal: 2100 } });
+});

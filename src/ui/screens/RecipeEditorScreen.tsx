@@ -182,7 +182,7 @@ function RecipeForm({ existing, startIngredients, back }: { existing: Recipe | n
 export function RecipeEditorScreen() {
   const { id = 'new' } = useParams();
   const [params] = useSearchParams();
-  const back = recipesPath(params.get('meal'));
+  const back = recipesPath(params.get('from'));
   const [loaded, setLoaded] = useState<{ id: string; existing: Recipe | null; ingredients: Ingredient[] } | null>(null);
 
   // Read once per recipe: the form must not reset while it is being edited.

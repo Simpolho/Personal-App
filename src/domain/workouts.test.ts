@@ -1,10 +1,13 @@
 import { expect, test } from 'vitest';
 import type { EntryUnit, Exercise, ExerciseUnit, MuscleGroup, Routine, Workout, WorkoutEntry, WorkoutSet } from '../db/types';
 import {
+  canResume,
   cleanUpUnits,
   endOf,
+  finishedVersion,
   formatElapsed,
   formatLast,
+  formatMinutes,
   formatTarget,
   forgottenSince,
   isPastLog,
@@ -14,9 +17,12 @@ import {
   parseReps,
   prefillSets,
   recapOf,
+  resumedVersion,
   routinesForDate,
   setKg,
   withChanges,
+  withMinutes,
+  workoutMinutes,
   type Recap,
 } from './workouts';
 
@@ -261,4 +267,63 @@ test('a workout logged afterwards is told apart, also one made before the app ma
   expect(isPastLog({ ...tickedAt('18:20'), past: true })).toBe(true);
   expect(isPastLog(tickedAt('18:20'))).toBe(false);
   expect(isPastLog({ ...tickedAt('18:20'), createdAt: at('24T10:00') })).toBe(true);
+});
+
+test('a length reads as hours and minutes, as on a watch', () => {
+  expect([1, 45, 60, 72, 125, 1440].map(formatMinutes)).toEqual(['1 min', '45 min', '1 h', '1 h 12 min', '2 h 5 min', '24 h']);
+});
+
+const row = (id: string, done: boolean, reps = 8): WorkoutSet => ({ id, warmup: false, done, weight: 20, reps });
+const block = (id: string, ...sets: WorkoutSet[]): WorkoutEntry => ({ id, exerciseId: `ex-${id}`, unit: 'kg', sets });
+const shape = (w: Workout) => w.entries.map((e) => `${e.id}: ${e.sets.map((s) => `${s.id}${s.done ? '✓' : ''}`).join(' ')}`);
+const midway = (): Workout => ({
+  id: 'w',
+  createdAt: '2026-11-23T18:00:00.000Z',
+  updatedAt: '2026-11-23T18:00:00.000Z',
+  date: '2026-11-23',
+  name: 'Upper A',
+  startedAt: '2026-11-23T18:00:00.000Z',
+  lastTickAt: '2026-11-23T18:20:00.000Z',
+  exerciseIds: [],
+  entries: [block('a', row('a1', false), row('a2', true), row('a3', false)), block('b', row('b1', false), row('b2', false)), block('c', row('c1', true)), block('d', row('d1', false))],
+});
+const TAP = '2026-11-23T18:21:00.000Z';
+
+test('Resume puts back what Finish left out, in its place', () => {
+  const finished = finishedVersion(midway(), TAP, TAP)!;
+  expect(shape(finished)).toEqual(['a: a2✓', 'c: c1✓']);
+  expect(resumedVersion(finished)).toEqual(midway());
+});
+test('Resume keeps what was changed on the finished workout', () => {
+  const finished = finishedVersion(midway(), TAP, TAP)!;
+  const [a, c] = finished.entries;
+  const changed = {
+    ...finished,
+    // a: reps corrected and a set added; c taken away; e added
+    entries: [{ ...a!, sets: [{ ...a!.sets[0]!, reps: 10 }, row('new', true)] }, block('e', row('e1', true))],
+  };
+  expect(c!.id).toBe('c');
+  const resumed = resumedVersion(changed);
+  expect(shape(resumed)).toEqual(['a: a1 a2✓ a3 new✓', 'b: b1 b2', 'd: d1', 'e: e1✓']);
+  expect(resumed.entries[0]!.sets[1]!.reps).toBe(10);
+});
+test('with every set ticked, Finish keeps no copy and Resume brings back the same workout', () => {
+  const all = { ...midway(), entries: [block('a', row('a1', true))] };
+  const finished = finishedVersion(all, TAP, TAP)!;
+  expect(finished.beforeFinish).toEqual({ at: TAP });
+  expect(resumedVersion(finished)).toEqual(all);
+});
+test('Resume is offered for three hours after Finish was tapped, whatever end it was given', () => {
+  const finished = finishedVersion(midway(), midway().lastTickAt!, TAP)!;
+  expect(canResume(finished, TAP)).toBe(true);
+  expect(canResume(finished, '2026-11-23T21:21:00.000Z')).toBe(true);
+  expect(canResume(finished, '2026-11-23T21:22:00.000Z')).toBe(false);
+  expect(canResume({ ...finished, beforeFinish: undefined }, TAP)).toBe(false); // finished before this existed
+  expect(canResume(midway(), TAP)).toBe(false); // still going
+});
+test('a length typed in keeps the start and moves the end', () => {
+  const w = withMinutes(finishedVersion(midway(), TAP, TAP)!, 72);
+  expect(w).toMatchObject({ startedAt: '2026-11-23T18:00:00.000Z', finishedAt: '2026-11-23T19:12:00.000Z' });
+  expect(workoutMinutes(w)).toBe(72);
+  expect(workoutMinutes(withMinutes(w, 0))).toBeNull();
 });

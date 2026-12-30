@@ -206,10 +206,12 @@ export interface Workout extends BaseRecord {
   routineId?: string;
   startedAt: string;
   finishedAt?: string;
-  /** Logged afterwards for its date: its times aren't real, so it has no clock and no length. */
+  /** Logged afterwards for its date: its times aren't real, so it has no clock, and no length until one is typed in. */
   past?: boolean;
   /** When a set was last ticked: where the workout ended, if Finish was forgotten. */
   lastTickAt?: string;
+  /** For Resume: when Finish was tapped, and the entries as they were if it left any set out. */
+  beforeFinish?: { at: string; entries?: WorkoutEntry[] };
   entries: WorkoutEntry[];
   /** The entries' exercise ids, indexed to find "last time" quickly. */
   exerciseIds: string[];

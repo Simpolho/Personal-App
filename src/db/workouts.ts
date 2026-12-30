@@ -1,5 +1,5 @@
 import { nowIso } from '../domain/dates';
-import { finishedVersion, isWorkingSet, prefillSets } from '../domain/workouts';
+import { finishedVersion, isWorkingSet, prefillSets, resumedVersion } from '../domain/workouts';
 import { db } from './db';
 import { isLive, newRecord, softDeleted, touched } from './records';
 import { exerciseHistory, type HistorySession } from '../domain/history';
@@ -155,9 +155,20 @@ export async function saveWorkout(w: Workout): Promise<Workout> {
 export async function finishWorkout(id: string, finishedAt?: string): Promise<Workout> {
   const w = await db.workouts.get(id);
   if (!w || !isLive(w)) throw new Error('No such workout');
-  const finished = finishedVersion(w, finishedAt ?? nowIso());
+  const now = nowIso();
+  const finished = finishedVersion(w, finishedAt ?? now, now);
   if (!finished) throw new Error('Nothing is ticked');
   return saveWorkout(finished);
+}
+
+/** Puts a finished workout back in progress, with the sets Finish left out. Only one can be in progress. */
+export async function resumeWorkout(id: string): Promise<void> {
+  await db.transaction('rw', db.workouts, async () => {
+    const w = await db.workouts.get(id);
+    if (!w || !isLive(w)) throw new Error('No such workout');
+    if (await getActiveWorkout()) throw new Error('A workout is already in progress');
+    await saveWorkout(resumedVersion(w));
+  });
 }
 
 export async function deleteWorkout(id: string): Promise<void> {

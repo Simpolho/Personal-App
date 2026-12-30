@@ -4,7 +4,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import type { Routine } from '../../db/types';
 import { getActiveWorkout, listFinishedWorkouts, listRoutines, startWorkout } from '../../db/workouts';
 import { formatDayLabel, localDate } from '../../domain/dates';
-import { routinesForDate, workoutMinutes } from '../../domain/workouts';
+import { formatMinutes, routinesForDate, workoutMinutes } from '../../domain/workouts';
 import { Field, Screen } from '../components/ui';
 import { useToday } from '../useToday';
 import { btnPrimary, btnSecondary, card, errorText, row, sectionTitle, select } from '../styles';
@@ -102,7 +102,7 @@ export function WorkoutsScreen() {
               return (
                 <li key={w.id}>
                   <Link to={`/workout/${w.id}`} className={row}>
-                    {`${formatDayLabel(w.date)} · ${w.name}${minutes === null ? '' : ` · ${minutes} min`}`}
+                    {`${formatDayLabel(w.date)} · ${w.name}${minutes === null ? '' : ` · ${formatMinutes(minutes)}`}`}
                   </Link>
                 </li>
               );

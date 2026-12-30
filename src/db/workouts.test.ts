@@ -11,6 +11,7 @@ import {
   listExercises,
   newEntry,
   previousRoutineWorkout,
+  resumeWorkout,
   saveExercise,
   saveRoutine,
   saveWorkout,
@@ -213,4 +214,18 @@ test('getExerciseHistory lists finished workouts with that exercise', async () =
   const history = await getExerciseHistory(bench.id);
   expect(history.map((h) => [h.workoutId, h.date])).toEqual([[done.id, '2026-11-16']]);
   expect(history[0]!.sets.map((s) => [s.weight, s.reps])).toEqual([[60, 8]]);
+});
+
+test('a finished workout can be resumed, but only one workout is ever in progress', async () => {
+  const { upperA } = await setup();
+  const first = await startWorkout({ routineId: upperA.id, date: '2026-11-23' });
+  await saveWorkout({ ...first, entries: first.entries.map((e, i) => (i === 0 ? { ...e, sets: e.sets.map((s, j) => (j === 0 ? { ...s, reps: 8, done: true } : s)) } : e)) });
+  const before = (await db.workouts.get(first.id))!;
+  await finishWorkout(first.id);
+  const second = await startWorkout({ date: '2026-11-23' });
+  await expect(resumeWorkout(first.id)).rejects.toThrow('A workout is already in progress');
+  await deleteWorkout(second.id);
+  await resumeWorkout(first.id);
+  expect((await getActiveWorkout())?.id).toBe(first.id);
+  expect({ ...(await db.workouts.get(first.id)), updatedAt: '' }).toEqual({ ...before, updatedAt: '' });
 });

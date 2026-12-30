@@ -19,7 +19,7 @@ export default defineConfig({
       manifest: {
         name: 'Fitness log',
         short_name: 'Fitness',
-        description: 'Personal food log: calories and macros, stored on this phone.',
+        description: 'Personal fitness log: food, water, weight and workouts, stored on this phone.',
         display: 'standalone',
         start_url: './',
         scope: './',

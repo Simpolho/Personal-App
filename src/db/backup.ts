@@ -159,11 +159,6 @@ function readRecords(file: unknown): Record<RecordTable, BaseRecord[]> {
 }
 
 /**
- * Merges a backup into the app by record id: a record the app does not have is added, one with
- * a newer `updatedAt` replaces the app's copy, anything else is left alone. The whole file is
- * checked first and written in one transaction, so a bad file changes nothing.
- */
-/**
  * An older backup can hold plates and bodyweight. Its records are moved to kg the way the upgrade
  * did, before they are merged, judged on the backup's own exercises. They keep their own
  * `updatedAt`, so the usual "newer one wins" merge still decides between them and the phone's.
@@ -185,6 +180,11 @@ function cleanBackupUnits(records: Record<RecordTable, BaseRecord[]>): Record<Re
   };
 }
 
+/**
+ * Merges a backup into the app by record id: a record the app does not have is added, one with
+ * a newer `updatedAt` replaces the app's copy, anything else is left alone. The whole file is
+ * checked first and written in one transaction, so a bad file changes nothing.
+ */
 export async function importAll(file: unknown): Promise<{ added: number; updated: number; skipped: number }> {
   const records = cleanBackupUnits(readRecords(file));
   const result = { added: 0, updated: 0, skipped: 0 };

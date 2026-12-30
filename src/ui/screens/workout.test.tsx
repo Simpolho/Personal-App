@@ -780,3 +780,11 @@ test('a workout in progress has a clock, not a length to type', async () => {
   await exerciseRegion('Bench');
   expect(screen.queryByRole('group', { name: 'Duration' })).toBeNull();
 });
+test("Resume is kept away from the duration boxes, where a tap to close the keyboard would hit it", async () => {
+  const { id } = await finishedByMistake();
+  cleanup();
+  renderAt(`#/workout/${id}`);
+  const resume = await screen.findByRole('button', { name: 'Resume workout' });
+  const lastExerciseButton = screen.getByRole('button', { name: '+ Add exercise' });
+  expect(lastExerciseButton.compareDocumentPosition(resume) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});

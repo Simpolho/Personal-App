@@ -580,18 +580,6 @@ export function WorkoutScreen() {
               {dateError}
             </p>
           )}
-          {canResume(workout, now.toISOString()) && anyActive === false && (
-            <button
-              type="button"
-              className={`${btnSecondary} w-full`}
-              onClick={() => {
-                update(resumedVersion);
-                setNow(new Date());
-              }}
-            >
-              Resume workout
-            </button>
-          )}
         </section>
       )}
       {workout.entries.map((entry, i) => (
@@ -623,6 +611,18 @@ export function WorkoutScreen() {
         + Add exercise
       </button>
 
+      {canResume(workout, now.toISOString()) && anyActive === false && (
+        <button
+          type="button"
+          className={`${btnSecondary} w-full`}
+          onClick={() => {
+            update(resumedVersion);
+            setNow(new Date());
+          }}
+        >
+          Resume workout
+        </button>
+      )}
       {!inProgress && (
         <div className="grid grid-cols-2 gap-2">
           <Link to={`/workout/${workout.id}/recap`} className={btnSecondary}>

@@ -21,8 +21,9 @@ The 3 you didn't tick won't be saved.
   at the last ticked set, or when Finish was tapped. After three hours only the first.
 - The time that counts is when Finish was tapped, however late the question is answered.
 
-**Resume workout** is on the recap and on the finished workout, for three hours after Finish, unless
-another workout is in progress. The clock goes on from the original start. The sets Finish left out
+**Resume workout** is on the recap and at the end of the finished workout, for three hours after
+Finish, unless another workout is in progress. (Not under the duration boxes: a tap there to close the
+keyboard would hit it.) The clock goes on from the original start. The sets Finish left out
 come back in their places; anything corrected on the finished workout since then stays corrected.
 
 **Duration** sits next to the date, now at the top of a finished workout: hours and minutes, as on the

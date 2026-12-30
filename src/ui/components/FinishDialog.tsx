@@ -46,6 +46,7 @@ export function FinishDialog({
   }
 
   const end = endOf(workout, tappedAt);
+  const gap = (since: string) => formatMinutes(minutesBetween(since, tappedAt)).replaceAll(' ', '\u00a0'); // kept on one line
   const lengthAt = (time: string) => formatMinutes(minutesBetween(workout.startedAt, time));
   const lastTick = forgottenSince(workout, tappedAt) ?? (end === tappedAt || end === workout.startedAt ? null : end);
   const count = left > 0 ? `${ticked} of ${sets.length} sets ticked` : ticked === 1 ? '1 set ticked' : `All ${ticked} sets ticked`;
@@ -54,9 +55,7 @@ export function FinishDialog({
       <div className="space-y-1 text-muted">
         <p>{!lastTick && end === tappedAt ? `${count} · ${lengthAt(end)}` : count}</p>
         {left > 0 && <p>{left === 1 ? "The one you didn't tick won't be saved." : `The ${left} you didn't tick won't be saved.`}</p>}
-        {lastTick && (
-          <p>{`Your last ticked set was at ${localTime(new Date(lastTick))}, ${formatMinutes(minutesBetween(lastTick, tappedAt))} before you tapped Finish.`}</p>
-        )}
+        {lastTick && <p>{`Your last ticked set was at ${localTime(new Date(lastTick))}, ${gap(lastTick)} before you tapped Finish.`}</p>}
       </div>
       <div className="grid gap-2">
         {lastTick ? (

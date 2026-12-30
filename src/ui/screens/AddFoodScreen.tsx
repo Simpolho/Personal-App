@@ -1,9 +1,10 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { favouriteItems, recentItems, recipeItems, searchAll, type SearchResult } from '../../db/search';
 import { normalize } from '../../domain/search';
 import { Screen } from '../components/ui';
+import { recipesPath } from '../recipeLinks';
 import { btnSecondary, card, input, row } from '../styles';
 
 type Tab = 'recent' | 'favourites' | 'recipes';
@@ -22,7 +23,8 @@ function load(tab: Tab): Promise<SearchResult[]> {
 export function AddFoodScreen() {
   const { mealId = '' } = useParams();
   const [query, setQuery] = useState('');
-  const [tab, setTab] = useState<Tab>('recent');
+  const [params] = useSearchParams();
+  const [tab, setTab] = useState<Tab>(params.get('tab') === 'recipes' ? 'recipes' : 'recent');
   const searching = normalize(query).length >= 2;
   const results = useLiveQuery(() => (searching ? searchAll(query) : load(tab)), [query, tab, searching]);
 
@@ -73,7 +75,7 @@ export function AddFoodScreen() {
       )}
 
       {!searching && tab === 'recipes' && (
-        <Link to="/recipes" className="block px-1 text-sm font-medium text-accent-soft">
+        <Link to={recipesPath(`/meal/${mealId}/add?tab=recipes`)} className="block px-1 text-sm font-medium text-accent-soft">
           Manage recipes
         </Link>
       )}

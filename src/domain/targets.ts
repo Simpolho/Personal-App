@@ -1,5 +1,4 @@
 import type { DayKind, Routine, Targets } from '../db/types';
-import type { Nutrients } from './nutrients';
 import { routinesForDate } from './workouts';
 
 export const TARGET_KEYS = ['kcal', 'protein', 'carbs', 'fat'] as const;
@@ -65,14 +64,4 @@ export function targetsFor(date: string, list: Targets[], kind: DayKind = 'train
 export function dayKindFor(saved: DayKind | undefined, routines: Routine[], date: string): DayKind {
   if (saved) return saved;
   return routinesForDate(routines, date).length > 0 ? 'training' : 'rest';
-}
-
-/** What is left of each set target. Missing totals count as 0; the result can be negative. */
-export function remaining(targets: TargetValues, totals: Nutrients): TargetValues {
-  const out: TargetValues = {};
-  for (const key of TARGET_KEYS) {
-    const target = targets[key];
-    if (target !== undefined) out[key] = target - (totals[key] ?? 0);
-  }
-  return out;
 }

@@ -57,6 +57,12 @@ test('"Left after this" uses the day\'s targets', async () => {
   await setDayKind('2026-11-16', 'training');
   expect(await screen.findByText('Left after this: 2021 kcal')).toBeInTheDocument();
 });
+test('an amount that goes over a target says by how much, apart from what is left', async () => {
+  await setTargets('2026-11-01', { kcal: 300, protein: 100 });
+  renderAt(`#/meal/${meal.id}/add/usda:173904`); // 379 kcal, 13 g protein
+  expect(await screen.findByText('Left after this: 87 g protein')).toBeInTheDocument();
+  expect(screen.getByText('Over by 79 kcal')).toBeInTheDocument();
+});
 test('empty amount shows an error and logs nothing', async () => {
   renderAt(`#/meal/${meal.id}/add/usda:173904`);
   await user.clear(await screen.findByLabelText('Amount'));

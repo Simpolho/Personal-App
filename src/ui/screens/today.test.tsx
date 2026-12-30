@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { db, resetDb } from '../../db/db';
 import { createMeal, getDay, quickAdd } from '../../db/log';
@@ -13,9 +13,7 @@ beforeEach(async () => {
 test('first launch: empty day, totals only, no bars', async () => {
   renderAt('#/day/2026-11-16');
   expect(await screen.findByText('Mon 16 Nov')).toBeInTheDocument();
-  expect(screen.getByText('0 kcal')).toBeInTheDocument();
-  // Wait until the targets have been read, so "no bars" is checked after they could have appeared.
-  await waitFor(() => expect(screen.getByRole('region', { name: 'Totals' })).toHaveAttribute('aria-busy', 'false'));
+  expect(await screen.findByText('0 kcal')).toBeInTheDocument(); // shown once the day and its targets are read
   expect(screen.queryByRole('progressbar')).toBeNull();
   expect(screen.getByRole('button', { name: 'Log food' })).toBeInTheDocument();
 });
@@ -120,4 +118,78 @@ test('a past day can be switched from the food log', async () => {
   expect(await screen.findByText('0 / 2400 kcal')).toBeInTheDocument();
   expect((await getDayTargets('2026-11-15')).kind).toBe('training');
   expect((await getDayTargets('2026-11-16')).kind).toBe('rest');
+});
+test('a bar turns amber only when a limit is passed: not for protein, nor by less than what shows', async () => {
+  await setTargets('2026-11-01', { kcal: 2000, protein: 150, carbs: 200, fat: 65 });
+  await quickAdd((await createMeal('2026-11-16')).id, undefined, { kcal: 2100, protein: 163, carbs: 200.4, fat: 70 });
+  renderAt('#/day/2026-11-16');
+  await screen.findByText('2100 / 2000 kcal');
+  const amber = screen.getAllByRole('progressbar').filter((bar) => bar.firstElementChild!.classList.contains('bg-warn'));
+  expect(amber.map((bar) => bar.getAttribute('aria-label'))).toEqual(['Calories', 'Fat']);
+});
+const nextMorning = async () => {
+  vi.setSystemTime(new Date('2026-11-17T08:00:00Z'));
+  act(() => void document.dispatchEvent(new Event('visibilitychange')));
+  await new Promise((r) => setTimeout(r, 50));
+};
+/** Puts the phone away at one time and picks it up at another. */
+const away = async (from: string, to: string) => {
+  const set = (visible: boolean) => Object.defineProperty(document, 'visibilityState', { value: visible ? 'visible' : 'hidden', configurable: true });
+  vi.setSystemTime(new Date(from));
+  set(false);
+  act(() => void document.dispatchEvent(new Event('visibilitychange')));
+  vi.setSystemTime(new Date(to));
+  set(true);
+  act(() => void document.dispatchEvent(new Event('visibilitychange')));
+  Reflect.deleteProperty(document, 'visibilityState');
+  await new Promise((r) => setTimeout(r, 50));
+};
+test("dinner left open just after midnight isn't where breakfast goes", async () => {
+  vi.setSystemTime(new Date('2026-11-16T23:50:00Z'));
+  const m = await createMeal('2026-11-16');
+  await quickAdd(m.id, 'Dinner', { kcal: 700 });
+  renderAt(`#/meal/${m.id}`);
+  await screen.findByRole('heading', { name: 'Meal 1' });
+  await away('2026-11-17T00:05:00Z', '2026-11-17T08:00:00Z');
+  expect(await screen.findByRole('heading', { name: 'Tue 17 Nov' })).toBeInTheDocument(); // Home
+});
+test('looking away for a minute at midnight while logging dinner does not interrupt it', async () => {
+  vi.setSystemTime(new Date('2026-11-16T23:50:00Z'));
+  const m = await createMeal('2026-11-16');
+  await quickAdd(m.id, 'Dinner', { kcal: 700 });
+  renderAt(`#/meal/${m.id}`);
+  await screen.findByRole('heading', { name: 'Meal 1' });
+  await away('2026-11-16T23:59:00Z', '2026-11-17T00:01:00Z');
+  expect(screen.getByRole('heading', { name: 'Meal 1' })).toBeInTheDocument();
+});
+test("recipes left open overnight no longer lead back to yesterday's meal", async () => {
+  const m = await createMeal('2026-11-16');
+  await quickAdd(m.id, 'Dinner', { kcal: 700 });
+  renderAt(`#/meal/${m.id}/add?tab=recipes`);
+  await user.click(await screen.findByRole('link', { name: 'Manage recipes' }));
+  await screen.findByRole('heading', { name: 'Recipes' });
+  await nextMorning();
+  await user.click(screen.getByRole('link', { name: 'Back' }));
+  expect(await screen.findByRole('heading', { name: 'Tue 17 Nov' })).toBeInTheDocument(); // Home
+});
+test("a food half typed overnight is kept, but isn't logged on yesterday's meal", async () => {
+  const m = await createMeal('2026-11-16');
+  await quickAdd(m.id, 'Dinner', { kcal: 700 });
+  renderAt(`#/foods/new?meal=${m.id}`);
+  await user.type(await screen.findByLabelText('Name'), 'Skyr');
+  await nextMorning();
+  expect(screen.getByLabelText('Name')).toHaveValue('Skyr');
+  await user.type(screen.getByLabelText('Calories (kcal)'), '60');
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  expect(await screen.findByRole('heading', { name: 'Tue 17 Nov' })).toBeInTheDocument();
+  expect((await db.foods.toArray()).map((f) => f.name)).toEqual(['Skyr']);
+});
+test("the same screens keep an earlier day's meal, which was opened on purpose", async () => {
+  const m = await createMeal('2026-11-10');
+  await quickAdd(m.id, 'Dinner', { kcal: 700 });
+  renderAt(`#/recipes?from=${encodeURIComponent(`/meal/${m.id}/add?tab=recipes`)}`);
+  await screen.findByRole('heading', { name: 'Recipes' });
+  await nextMorning();
+  await user.click(screen.getByRole('link', { name: 'Back' }));
+  expect(await screen.findByRole('heading', { name: 'Add food' })).toBeInTheDocument();
 });

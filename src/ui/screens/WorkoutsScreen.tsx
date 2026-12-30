@@ -7,7 +7,8 @@ import { formatDayLabel, localDate } from '../../domain/dates';
 import { routinesForDate, workoutMinutes } from '../../domain/workouts';
 import { Field, Screen } from '../components/ui';
 import { useToday } from '../useToday';
-import { btnPrimary, btnSecondary, card, row, sectionTitle, select } from '../styles';
+import { btnPrimary, btnSecondary, card, errorText, row, sectionTitle, select } from '../styles';
+import { useSave } from '../useSave';
 import { DateBox } from '../components/DateBox';
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -16,10 +17,10 @@ const weekdayOf = (date: string) => {
   return WEEKDAYS[new Date(y!, m! - 1, d!).getDay()]!;
 };
 
-/** Noon on a local date, as the start of a workout logged afterwards. */
-function noonOn(date: string): string {
+/** The start given to a workout logged afterwards: noon on its date, or now if that hasn't come yet. */
+function startOf(date: string): string {
   const [y, m, d] = date.split('-').map(Number);
-  return new Date(y!, m! - 1, d!, 12).toISOString();
+  return new Date(Math.min(new Date(y!, m! - 1, d!, 12).getTime(), Date.now())).toISOString();
 }
 
 export function WorkoutsScreen() {
@@ -30,17 +31,16 @@ export function WorkoutsScreen() {
   const history = useLiveQuery(() => listFinishedWorkouts(), []);
   const [pastDate, setPastDate] = useState(() => localDate(new Date()));
   const [pastRoutine, setPastRoutine] = useState('');
-  const [starting, setStarting] = useState(false);
+  const [error, setError] = useState('');
+  const { busy: starting, run } = useSave(setError);
   const busy = active !== undefined || starting;
 
-  async function start(routine: Routine | undefined, date = today, startedAt?: string) {
-    setStarting(true);
-    try {
+  function start(routine: Routine | undefined, date = today, startedAt?: string) {
+    setError('');
+    return run(async () => {
       const w = await startWorkout({ routineId: routine?.id, date, startedAt });
       navigate(`/workout/${w.id}`);
-    } finally {
-      setStarting(false);
-    }
+    });
   }
 
   const planned = routinesForDate(routines ?? [], today);
@@ -53,6 +53,7 @@ export function WorkoutsScreen() {
 
   return (
     <Screen title="Workouts" back="/">
+      {error && <p role="alert" className={errorText}>{error}</p>}
       {active && (
         <Link to={`/workout/${active.id}`} className={`${btnPrimary} w-full`}>
           {`Resume ${active.name}`}
@@ -133,7 +134,7 @@ export function WorkoutsScreen() {
             aria-label="Start past workout"
             className={`${btnSecondary} w-full`}
             disabled={busy || !/^\d{4}-\d{2}-\d{2}$/.test(pastDate) || pastDate > today}
-            onClick={() => void start(routines?.find((r) => r.id === pastRoutine), pastDate, noonOn(pastDate))}
+            onClick={() => void start(routines?.find((r) => r.id === pastRoutine), pastDate, startOf(pastDate))}
           >
             Start
           </button>

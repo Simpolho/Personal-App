@@ -27,6 +27,7 @@ test('the theme colours are the approved palette', () => {
     fg: colour('fg'),
     muted: colour('muted'),
     faint: colour('faint'),
+    hint: colour('hint'),
     accent: colour('accent'),
     'accent-soft': colour('accent-soft'),
     'on-accent': colour('on-accent'),
@@ -42,6 +43,7 @@ test('the theme colours are the approved palette', () => {
     fg: '#f4f4f5',
     muted: '#a1a1aa',
     faint: '#71717a',
+    hint: '#adadb5',
     accent: '#3b82f6',
     'accent-soft': '#60a5fa',
     'on-accent': '#09090b',
@@ -70,6 +72,22 @@ test("the iPhone's status bar, launch colour and icon are dark", () => {
   const icon = readFileSync('public/icon.svg', 'utf8');
   expect(icon).toContain('#18181b');
   expect(icon).toContain('#3b82f6');
+});
+
+test('the hints inside empty boxes are readable', () => {
+  const styles = readFileSync('src/ui/styles.ts', 'utf8');
+  const box = /export const input =\s*'([^']*)'/.exec(styles)?.[1] ?? '';
+  const hint = /\bplaceholder:text-([a-z-]+)\b/.exec(box)?.[1];
+  const bg = /\bbg-([a-z-]+)\b/.exec(box)?.[1];
+  expect(contrast(colour(hint!), colour(bg!))).toBeGreaterThanOrEqual(4.5);
+  // The note box is a tint of the warning colour over the card, and its hint a paler tint of the same.
+  const over = (top: string, base: string, alpha: number) =>
+    `#${[1, 3, 5].map((i) => Math.round(parseInt(top.slice(i, i + 2), 16) * alpha + parseInt(base.slice(i, i + 2), 16) * (1 - alpha)).toString(16).padStart(2, '0')).join('')}`;
+  const note = readFileSync('src/ui/screens/WorkoutScreen.tsx', 'utf8');
+  const tint = Number(/\bbg-warn\/(\d+)\b/.exec(note)?.[1]) / 100;
+  const noteHint = Number(/\bplaceholder:text-warn\/(\d+)\b/.exec(note)?.[1]) / 100;
+  const noteBg = over(colour('warn'), colour('card'), tint);
+  expect(contrast(over(colour('warn'), noteBg, noteHint), noteBg)).toBeGreaterThanOrEqual(4.5);
 });
 
 test('no screen uses the light palette', () => {

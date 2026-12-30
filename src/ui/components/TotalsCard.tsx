@@ -1,7 +1,7 @@
 import type { DayKind } from '../../db/types';
 import { formatNutrient, type Nutrients } from '../../domain/nutrients';
 import type { TargetKey, TargetValues } from '../../domain/targets';
-import { formatWhole } from '../format';
+import { formatWhole, isOver } from '../format';
 import { card } from '../styles';
 import { DayKindSwitch } from './DayKindSwitch';
 
@@ -11,8 +11,7 @@ const MACROS: { key: Exclude<TargetKey, 'kcal'>; label: string }[] = [
   { key: 'fat', label: 'Fat' },
 ];
 
-function Bar({ label, value, max }: { label: string; value: number; max: number }) {
-  const over = value > max;
+function Bar({ label, value, max, over }: { label: string; value: number; max: number; over: boolean }) {
   return (
     <div
       role="progressbar"
@@ -31,7 +30,9 @@ function Bar({ label, value, max }: { label: string; value: number; max: number 
 }
 
 /**
- * The day's calories and macros. Bars and "x / y" appear only for the targets that are set.
+ * The day's calories and macros. Bars and "x / y" appear only for the targets that are set, and a
+ * bar turns amber past its target (protein is a goal, so its bar doesn't). While loading it is an empty
+ * card of the usual height, so Home never shows a wrong 0.
  * With `kind` and `onKindChange`, the Training day / Rest day switch sits at the top.
  */
 export function TotalsCard({
@@ -47,10 +48,11 @@ export function TotalsCard({
   kind?: DayKind;
   onKindChange?: (kind: DayKind) => void;
 }) {
+  if (loading) return <section aria-label="Totals" aria-busy="true" className={`${card} h-67`} />;
   const kcal = totals.kcal ?? 0;
   const kcalTarget = targets?.kcal;
   return (
-    <section aria-label="Totals" aria-busy={loading} className={`${card} space-y-3 p-4`}>
+    <section aria-label="Totals" className={`${card} space-y-3 p-4`}>
       {kind && onKindChange && <DayKindSwitch kind={kind} onChange={onKindChange} />}
       <div className="space-y-2">
         <p className="text-2xl font-semibold tabular-nums">
@@ -58,7 +60,7 @@ export function TotalsCard({
             ? `${formatNutrient('kcal', kcal)} / ${formatNutrient('kcal', kcalTarget)} kcal`
             : `${formatNutrient('kcal', kcal)} kcal`}
         </p>
-        {kcalTarget !== undefined && <Bar label="Calories" value={kcal} max={kcalTarget} />}
+        {kcalTarget !== undefined && <Bar label="Calories" value={kcal} max={kcalTarget} over={isOver('kcal', kcal, kcalTarget)} />}
       </div>
       <dl className="space-y-2">
         {MACROS.map(({ key, label }) => {
@@ -74,7 +76,7 @@ export function TotalsCard({
                     : `${formatWhole(value)} g`}
                 </dd>
               </div>
-              {target !== undefined && <Bar label={label} value={value} max={target} />}
+              {target !== undefined && <Bar label={label} value={value} max={target} over={isOver(key, value, target)} />}
             </div>
           );
         })}

@@ -1,18 +1,38 @@
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type Ref } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { db } from '../../db/db';
 import { isLive } from '../../db/records';
 import type { Exercise, ExerciseUnit, Workout, WorkoutEntry, WorkoutSet } from '../../db/types';
 import { deleteWorkout, lastSetsFor, saveWorkout, setExerciseNote, setExerciseUnit } from '../../db/workouts';
-import { nowIso } from '../../domain/dates';
-import { finishedVersion, formatElapsed, formatLast, formatTarget, parseLift, parseReps, RPE_VALUES } from '../../domain/workouts';
+import { formatDayLabel, localTime, nowIso } from '../../domain/dates';
+import {
+  endOf,
+  finishedVersion,
+  forgottenSince,
+  formatElapsed,
+  formatLast,
+  formatTarget,
+  isPastLog,
+  noteTicks,
+  parseLift,
+  parseReps,
+  RPE_VALUES,
+} from '../../domain/workouts';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { Field, Screen } from '../components/ui';
-import { btnDanger, btnDone, btnSecondary, card } from '../styles';
+import { btnDanger, btnDone, btnSecondary, card, errorText } from '../styles';
 import { DateBox } from '../components/DateBox';
 import { UnitSwitch } from '../components/UnitSwitch';
 import { historyPath } from '../exerciseLinks';
+import { useSaveOnLeave } from '../useSaveOnLeave';
+import { useToday } from '../useToday';
+
+/** "1 h 10 min" */
+function formatGap(from: string, to: string): string {
+  const minutes = Math.round((Date.parse(to) - Date.parse(from)) / 60_000);
+  return `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+}
 
 /** Moves an ISO time by whole local days, keeping the time of day. */
 function shiftDays(iso: string, days: number): string {
@@ -27,7 +47,9 @@ const dayNumber = (date: string) => {
 
 /**
  * A number box that keeps what's being typed while it has focus, saves each value that parses,
- * and marks text that doesn't. Emptying it saves "no value" when the box is left.
+ * and marks text that doesn't. Emptying it saves "no value", or, if it is `required`, puts back the
+ * number it had before. That happens at once, not when the box is left: on an iPhone, a tap on ✓ or
+ * Finish doesn't leave it.
  */
 function NumberBox({
   label,
@@ -36,6 +58,8 @@ function NumberBox({
   onValue,
   inputMode,
   className,
+  required = false,
+  ref,
 }: {
   label: string;
   value: number | undefined;
@@ -43,11 +67,18 @@ function NumberBox({
   onValue: (value: number | undefined) => void;
   inputMode: 'decimal' | 'numeric';
   className: string;
+  required?: boolean;
+  ref?: Ref<HTMLInputElement>;
 }) {
   const shown = value === undefined ? '' : String(value);
   const [text, setText] = useState(shown);
   const [focused, setFocused] = useState(false);
   const [invalid, setInvalid] = useState(false);
+  /** The number from before this change: not updated while a required box is being typed in. */
+  const before = useRef(value);
+  useEffect(() => {
+    if (!focused || !required) before.current = value;
+  }, [focused, required, value]);
   useEffect(() => {
     if (!focused) {
       setText(shown);
@@ -56,23 +87,21 @@ function NumberBox({
   }, [shown, focused]);
   return (
     <input
+      ref={ref}
       aria-label={label}
       aria-invalid={invalid || undefined}
       inputMode={inputMode}
       className={`${className} ${invalid ? 'ring-2 ring-danger focus:ring-danger' : ''}`}
       value={text}
       onFocus={() => setFocused(true)}
-      onBlur={() => {
-        if (text.trim() === '' && value !== undefined) onValue(undefined);
-        setFocused(false);
-      }}
+      onBlur={() => setFocused(false)}
       onChange={(e) => {
         const next = e.target.value;
         setText(next);
-        if (next.trim() === '') return setInvalid(false);
         // "22," is a number still being typed, not a wrong one.
         if (/^\d+[.,]$/.test(next.trim())) return setInvalid(false);
-        const parsed = parse(next);
+        const empty = required ? before.current : undefined;
+        const parsed = next.trim() === '' ? empty : parse(next);
         setInvalid(parsed === null);
         if (parsed !== null && parsed !== value) onValue(parsed);
       }}
@@ -83,6 +112,7 @@ function NumberBox({
 function NoteBox({ exercise }: { exercise: Exercise }) {
   const [text, setText] = useState(exercise.note);
   const [focused, setFocused] = useState(false);
+  const { typed, left } = useSaveOnLeave((note) => void setExerciseNote(exercise.id, note.trim()));
   useEffect(() => {
     if (!focused) setText(exercise.note);
   }, [exercise.note, focused]);
@@ -90,13 +120,16 @@ function NoteBox({ exercise }: { exercise: Exercise }) {
     <input
       aria-label="Note"
       placeholder="Add a note"
-      className="min-h-11 w-full rounded-lg bg-warn/10 px-3 text-sm text-warn placeholder:text-warn/50 focus:outline-none focus:ring-2 focus:ring-warn"
+      className="min-h-11 w-full rounded-lg bg-warn/10 px-3 text-sm text-warn placeholder:text-warn/75 focus:outline-none focus:ring-2 focus:ring-warn"
       value={text}
       onFocus={() => setFocused(true)}
-      onChange={(e) => setText(e.target.value)}
+      onChange={(e) => {
+        setText(e.target.value);
+        typed(e.target.value);
+      }}
       onBlur={() => {
         setFocused(false);
-        if (text.trim() !== exercise.note) void setExerciseNote(exercise.id, text.trim());
+        left();
       }}
     />
   );
@@ -123,6 +156,18 @@ function SetRow({
   onRemove: () => void;
 }) {
   const tag = set.warmup ? `W${label.split(' ')[1]}` : label.split(' ')[1];
+  const reps = useRef<HTMLInputElement>(null);
+  const [askReps, setAskReps] = useState(false);
+  // Volume and history count reps, so a set without them would be ticked and still count for nothing.
+  const canBeDone = (s: WorkoutSet) => s.warmup || s.reps !== undefined;
+  const tick = () => {
+    if (!set.done && !canBeDone(set)) {
+      setAskReps(true);
+      reps.current?.focus();
+      return;
+    }
+    onChange({ ...set, done: !set.done });
+  };
   return (
     <li className="space-y-1">
       <div className="flex items-center gap-1.5">
@@ -138,21 +183,26 @@ function SetRow({
         <span className="w-5 shrink-0 text-sm text-muted">{UNIT_LABEL[unit]}</span>
         <span className="text-faint">×</span>
         <NumberBox
+          ref={reps}
           label={`${label} reps`}
           value={set.reps}
           parse={parseReps}
+          required={set.done && !set.warmup}
           inputMode="numeric"
           className={`${setBox} w-14`}
-          onValue={(reps) => onChange({ ...set, reps })}
+          onValue={(value) => {
+            setAskReps(false);
+            onChange({ ...set, reps: value });
+          }}
         />
         <button
           type="button"
           aria-label={`Done ${label.toLowerCase()}`}
           aria-pressed={set.done}
           className={`ml-auto flex size-11 shrink-0 items-center justify-center rounded-xl text-xl ${
-            set.done ? 'bg-accent text-on-accent' : 'bg-raised text-faint'
+            set.done ? 'bg-accent text-on-accent' : 'bg-raised text-muted'
           }`}
-          onClick={() => onChange({ ...set, done: !set.done })}
+          onClick={tick}
         >
           ✓
         </button>
@@ -165,6 +215,11 @@ function SetRow({
           ✕
         </button>
       </div>
+      {askReps && (
+        <p role="alert" className={`${errorText} pl-8`}>
+          Add the reps first.
+        </p>
+      )}
       {set.done && !set.warmup && (
         <div className="flex items-center gap-1.5 pl-8">
           <span className="mr-1 text-xs text-muted">RPE</span>
@@ -237,7 +292,7 @@ function EntryCard({
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
           <h2 className="font-semibold">
-            {exercise ? (
+            {exercise && isLive(exercise) ? (
               <button type="button" aria-label={`${name} history`} className="-my-2 min-h-11 text-left font-semibold" onClick={onHistory}>
                 {name}
               </button>
@@ -329,6 +384,9 @@ export function WorkoutScreen() {
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const [removing, setRemoving] = useState<WorkoutEntry | null>(null);
   const [now, setNow] = useState(() => new Date());
+  const [dateError, setDateError] = useState('');
+  const [lastSet, setLastSet] = useState<{ at: string; finishTapped: string } | null>(null);
+  const today = useToday();
 
   useEffect(() => {
     let cancelled = false;
@@ -354,7 +412,8 @@ export function WorkoutScreen() {
   // Looked up when the workout's exercises (or its start) change, not on every tap: it reads
   // every past workout with each exercise.
   const [last, setLast] = useState<Map<string, WorkoutSet[] | null>>(new Map());
-  const unitsKey = workout ? workout.entries.map((e) => `${e.exerciseId}:${e.unit}`).join(',') : '';
+  const lastKey = (e: WorkoutEntry) => `${e.exerciseId}:${e.unit}`;
+  const unitsKey = workout ? workout.entries.map(lastKey).join(',') : '';
   const startedAt = workout?.startedAt;
   useEffect(() => {
     if (!startedAt || !unitsKey) return;
@@ -362,7 +421,7 @@ export function WorkoutScreen() {
     void Promise.all(
       [...new Set(unitsKey.split(','))].map(async (key) => {
         const [exerciseId, unit] = key.split(':') as [string, WorkoutEntry['unit']];
-        return [exerciseId, await lastSetsFor(exerciseId, startedAt, id, unit)] as const;
+        return [key, await lastSetsFor(exerciseId, startedAt, id, unit)] as const;
       }),
     ).then((found) => {
       if (!cancelled) setLast(new Map(found));
@@ -392,7 +451,8 @@ export function WorkoutScreen() {
   function update(change: (w: Workout) => Workout) {
     const current = latest.current;
     if (!current || finishing.current) return;
-    const next = change(current);
+    const changed = change(current);
+    const next = current.finishedAt === undefined ? noteTicks(current, changed, nowIso()) : changed;
     latest.current = next;
     setWorkout(next);
     enqueue(next);
@@ -411,13 +471,15 @@ export function WorkoutScreen() {
     return () => document.removeEventListener('visibilitychange', onVisible);
   }, []);
 
-  async function finish() {
+  /** Finishes now, or at `endedAt` once the person has said when it ended. */
+  async function finish(endedAt?: string) {
     const w = latest.current;
     if (!w || finishing.current) return;
-    // Logged afterwards (started well before it was created): its length isn't known.
-    const loggedAfter = new Date(w.createdAt).getTime() - new Date(w.startedAt).getTime() > 60 * 60_000;
-    const finished = finishedVersion(w, loggedAfter ? w.startedAt : nowIso());
+    const at = nowIso();
+    const finished = finishedVersion(w, endedAt ?? endOf(w, at));
     if (!finished) return setDialog('discard');
+    const forgotten = endedAt === undefined ? forgottenSince(w, at) : null;
+    if (forgotten) return setLastSet({ at: forgotten, finishTapped: at });
     // From the screen's own copy, through the same queue, so a save that failed earlier can't lose sets.
     finishing.current = true;
     enqueue(finished);
@@ -470,9 +532,13 @@ export function WorkoutScreen() {
       footer={
         inProgress ? (
           <div className="flex items-center gap-3">
-            <span aria-label="Elapsed time" className="flex-1 text-lg font-semibold tabular-nums text-fg">
-              {formatElapsed(workout.startedAt, now)}
-            </span>
+            {isPastLog(workout) ? (
+              <span className="flex-1 text-lg font-semibold text-muted">{formatDayLabel(workout.date)}</span>
+            ) : (
+              <span aria-label="Elapsed time" className="flex-1 text-lg font-semibold tabular-nums text-fg">
+                {formatElapsed(workout.startedAt, now)}
+              </span>
+            )}
             <button type="button" className={`${btnDone} px-8`} onClick={() => void finish()}>
               Finish
             </button>
@@ -496,7 +562,7 @@ export function WorkoutScreen() {
           key={entry.id}
           entry={entry}
           exercise={exercises?.get(entry.exerciseId)}
-          last={last?.get(entry.exerciseId)}
+          last={last.get(lastKey(entry))}
           menu={{
             open: menuFor === entry.id,
             first: i === 0,
@@ -525,8 +591,11 @@ export function WorkoutScreen() {
           <Field label="Date">
             <DateBox
               value={workout.date}
+              max={today}
               onChange={(date) => {
                 if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
+                if (date > today) return setDateError("The date can't be in the future");
+                setDateError('');
                 update((w) => {
                   const days = dayNumber(date) - dayNumber(w.date);
                   return {
@@ -539,6 +608,11 @@ export function WorkoutScreen() {
               }}
             />
           </Field>
+          {dateError && (
+            <p role="alert" className={errorText}>
+              {dateError}
+            </p>
+          )}
           <div className="grid grid-cols-2 gap-2">
             <Link to={`/workout/${workout.id}/recap`} className={btnSecondary}>
               Recap
@@ -560,6 +634,23 @@ export function WorkoutScreen() {
             update((w) => ({ ...w, entries: w.entries.filter((e) => e.id !== gone) }));
             setRemoving(null);
             setMenuFor(null);
+          }}
+        />
+      )}
+      {lastSet && (
+        <ConfirmDialog
+          title={`Did it end at ${localTime(new Date(lastSet.at))}?`}
+          message={`That was your last ticked set, ${formatGap(lastSet.at, lastSet.finishTapped)} before you tapped Finish.`}
+          confirmLabel={`Yes, at ${localTime(new Date(lastSet.at))}`}
+          cancelLabel="No, just now"
+          safe
+          onCancel={() => {
+            setLastSet(null);
+            void finish(lastSet.finishTapped); // however late the answer comes
+          }}
+          onConfirm={() => {
+            setLastSet(null);
+            void finish(lastSet.at);
           }}
         />
       )}

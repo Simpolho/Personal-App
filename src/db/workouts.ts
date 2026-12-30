@@ -34,16 +34,23 @@ export async function deleteExercise(id: string): Promise<{ usedIn: string[] }> 
   return { usedIn: [] };
 }
 
-export async function setExerciseNote(id: string, note: string): Promise<void> {
-  const existing = await db.exercises.get(id);
-  if (existing && existing.note !== note) await db.exercises.put(touched({ ...existing, note }));
+/**
+ * Changes one thing about an exercise. Read and written in one transaction: leaving the note box by
+ * tapping kg / lb saves both at once, and each must keep the other's change.
+ */
+async function changeExercise(id: string, change: Partial<Pick<Exercise, 'note' | 'unit'>>): Promise<void> {
+  await db.transaction('rw', db.exercises, async () => {
+    const existing = await db.exercises.get(id);
+    if (!existing) return;
+    const next = { ...existing, ...change };
+    if (next.note !== existing.note || next.unit !== existing.unit) await db.exercises.put(touched(next));
+  });
 }
 
+export const setExerciseNote = (id: string, note: string): Promise<void> => changeExercise(id, { note });
+
 /** The unit chosen during a workout becomes the exercise's unit for next time. */
-export async function setExerciseUnit(id: string, unit: ExerciseUnit): Promise<void> {
-  const existing = await db.exercises.get(id);
-  if (existing && existing.unit !== unit) await db.exercises.put(touched({ ...existing, unit }));
-}
+export const setExerciseUnit = (id: string, unit: ExerciseUnit): Promise<void> => changeExercise(id, { unit });
 
 export async function saveRoutine(fields: RoutineFields, id?: string): Promise<Routine> {
   const existing = id ? await db.routines.get(id) : undefined;
@@ -103,7 +110,10 @@ export async function newEntry(exerciseId: string, before: string, count = 1): P
   };
 }
 
-/** Starts a workout from a routine (pre-filled) or empty. Only one can be in progress. */
+/**
+ * Starts a workout from a routine (pre-filled) or empty. Only one can be in progress. `startedAt` is
+ * for one logged afterwards.
+ */
 export async function startWorkout(opts: { routineId?: string; date: string; startedAt?: string }): Promise<Workout> {
   if (await getActiveWorkout()) throw new Error('A workout is already in progress');
   const startedAt = opts.startedAt ?? nowIso();
@@ -126,6 +136,7 @@ export async function startWorkout(opts: { routineId?: string; date: string; sta
     name: routine?.name ?? 'Workout',
     ...(routine ? { routineId: routine.id } : {}),
     startedAt,
+    ...(opts.startedAt ? { past: true } : {}),
     entries,
     exerciseIds: [...new Set(entries.map((e) => e.exerciseId))],
   });

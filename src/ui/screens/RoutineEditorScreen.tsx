@@ -9,6 +9,8 @@ import { parseLift, parseReps } from '../../domain/workouts';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { Field, Screen } from '../components/ui';
 import { btnDanger, btnPrimary, btnSecondary, card, errorText, input, sectionTitle, select } from '../styles';
+import { useChanged } from '../useChanged';
+import { useSave } from '../useSave';
 
 const BACK = '/workouts/routines';
 /** Checkbox order Mon … Sun, with JavaScript's day numbers (0 = Sunday). */
@@ -42,6 +44,8 @@ function RoutineForm({ existing }: { existing: Routine | null }) {
   const [items, setItems] = useState<ItemDraft[]>(() => (existing?.items ?? []).map(toDraft));
   const [error, setError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
+  const { busy, run } = useSave(setError);
+  const unsaved = useChanged({ name, weekdays: [...weekdays].sort(), items });
   const nameOf = (exerciseId: string) => exercises?.find((e) => e.id === exerciseId)?.name ?? 'Exercise';
 
   const change = (key: string, patch: Partial<ItemDraft>) => {
@@ -69,12 +73,14 @@ function RoutineForm({ existing }: { existing: Routine | null }) {
       if (startWeight === null) return setError(`${label}: the starting weight isn't a number`);
       out.push({ exerciseId: i.exerciseId, sets, repsMin, repsMax, rpeTarget: i.rpeTarget.trim(), ...(startWeight === undefined ? {} : { startWeight }) });
     }
-    await saveRoutine({ name: name.trim(), weekdays: [...weekdays].sort((a, b) => a - b), items: out }, existing?.id);
-    navigate(BACK);
+    await run(async () => {
+      await saveRoutine({ name: name.trim(), weekdays: [...weekdays].sort((a, b) => a - b), items: out }, existing?.id);
+      navigate(BACK);
+    });
   }
 
   return (
-    <Screen title={existing ? existing.name : 'New routine'} back={BACK}>
+    <Screen title={existing ? existing.name : 'New routine'} back={BACK} unsaved={unsaved}>
       <section className={`${card} space-y-3 p-4`}>
         <Field label="Name">
           <input className={input} value={name} onChange={(e) => setName(e.target.value)} />
@@ -129,11 +135,11 @@ function RoutineForm({ existing }: { existing: Routine | null }) {
               </Field>
             </div>
             <div className="grid grid-cols-3 gap-2">
-              <button type="button" className={btnSecondary} disabled={index === 0} onClick={() => move(index, -1)}>
-                Move up
+              <button type="button" aria-label="Move up" className={btnSecondary} disabled={index === 0} onClick={() => move(index, -1)}>
+                Up
               </button>
-              <button type="button" className={btnSecondary} disabled={index === items.length - 1} onClick={() => move(index, 1)}>
-                Move down
+              <button type="button" aria-label="Move down" className={btnSecondary} disabled={index === items.length - 1} onClick={() => move(index, 1)}>
+                Down
               </button>
               <button type="button" className={btnDanger} onClick={() => setItems(items.filter((x) => x.key !== i.key))}>
                 Remove
@@ -166,7 +172,7 @@ function RoutineForm({ existing }: { existing: Routine | null }) {
           {error}
         </p>
       )}
-      <button type="button" className={`${btnPrimary} w-full`} onClick={() => void save()}>
+      <button type="button" className={`${btnPrimary} w-full`} disabled={busy} onClick={() => void save()}>
         Save
       </button>
       {existing && (

@@ -17,7 +17,7 @@ export type TableFoodRow = [
 export type TableFile = { version: string; source: 'usda' | 'insa'; foods: TableFoodRow[] };
 
 /** Change this when the bundled tables change; the app then reloads them on next launch. */
-export const TABLES_VERSION = '2026-11';
+export const TABLES_VERSION = '2026-12';
 
 export const TABLE_FILES = ['food-tables/usda.json', 'food-tables/insa.json'];
 

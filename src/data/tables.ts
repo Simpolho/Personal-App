@@ -1,4 +1,5 @@
 import { bumpTablesGeneration, db } from '../db/db';
+import { correctUsdaCopies } from '../db/foods';
 import type { TableFood } from '../db/types';
 import { parseTableFile, TABLE_FILES, TABLES_VERSION, type TableFile } from './tableFormat';
 
@@ -7,7 +8,8 @@ export { parseTableFile, TABLE_FILES, TABLES_VERSION, type TableFile, type Table
 /**
  * Loads the bundled food tables into IndexedDB the first time, and again whenever
  * TABLES_VERSION changes. A table file that is not there (404) is skipped. If any file fails to
- * download, what did arrive is loaded but nothing is marked as done, so the next launch tries again.
+ * download, the next launch tries again; until then an update keeps the tables that are there, and
+ * a first launch uses what did arrive.
  */
 export async function ensureTablesLoaded(fetchFn: typeof fetch = fetch): Promise<'loaded' | 'already'> {
   const current = await db.meta.get('tablesVersion');
@@ -21,17 +23,20 @@ export async function ensureTablesLoaded(fetchFn: typeof fetch = fetch): Promise
       const response = await fetchFn(path);
       if (response.status === 404) continue; // this table is not bundled
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      foods.push(...parseTableFile((await response.json()) as TableFile));
+      const file = (await response.json()) as TableFile;
+      if (file.version !== TABLES_VERSION) throw new Error('A copy from before the last update');
+      foods.push(...parseTableFile(file));
       filesRead += 1;
     } catch {
-      failed = true; // offline or a broken download: try again next launch
+      failed = true; // offline, a broken download or an old copy: try again next launch
     }
   }
-  if (filesRead === 0) return 'loaded';
+  if (filesRead === 0 || (failed && current)) return 'loaded';
 
-  await db.transaction('rw', db.tableFoods, db.meta, async () => {
+  await db.transaction('rw', db.tableFoods, db.meta, db.foods, async () => {
     await db.tableFoods.clear();
     await db.tableFoods.bulkPut(foods);
+    await correctUsdaCopies(foods);
     if (!failed) await db.meta.put({ key: 'tablesVersion', value: TABLES_VERSION });
     // Searches on screen watch this marker and refresh when it changes.
     await db.meta.put({ key: 'tablesLoadedAt', value: new Date().toISOString() });

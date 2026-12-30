@@ -10,6 +10,7 @@ import { WeightChart } from '../components/WeightChart';
 import { btnDanger, btnPrimary, btnSecondary, card, errorText, input, sectionTitle } from '../styles';
 import { useToday } from '../useToday';
 import { DateBox } from '../components/DateBox';
+import { useSave } from '../useSave';
 
 type Note = { ok: boolean; text: string } | null;
 
@@ -32,14 +33,17 @@ function WeightForm({
 }) {
   const [date, setDate] = useState(start.date);
   const [kg, setKg] = useState(start.kg);
+  const { busy, run } = useSave((text) => onNote({ ok: false, text }));
 
   async function save() {
     const value = parseWeight(kg);
     if (value === null) return onNote({ ok: false, text: 'Enter a weight between 20 and 300 kg, with up to 2 decimals' });
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return onNote({ ok: false, text: 'Pick a date' });
     if (date > today) return onNote({ ok: false, text: "The date can't be in the future" });
-    await logWeight(date, value);
-    onSaved(`Saved ${formatKg(value)} kg for ${formatDayLabel(date)}.`);
+    await run(async () => {
+      await logWeight(date, value);
+      onSaved(`Saved ${formatKg(value)} kg for ${formatDayLabel(date)}.`);
+    });
   }
 
   return (
@@ -68,7 +72,7 @@ function WeightForm({
         </Field>
       </div>
       {note && <p role={note.ok ? 'status' : 'alert'} className={note.ok ? 'text-sm font-medium text-good' : errorText}>{note.text}</p>}
-      <button type="button" className={`${btnPrimary} w-full`} onClick={() => void save()}>
+      <button type="button" className={`${btnPrimary} w-full`} disabled={busy} onClick={() => void save()}>
         Save weight
       </button>
     </section>

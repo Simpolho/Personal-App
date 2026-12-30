@@ -1,5 +1,6 @@
 import { act, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, test, vi } from 'vitest';
+import { setLastExportAt } from '../../db/backup';
 import { resetDb } from '../../db/db';
 import { createMeal, quickAdd } from '../../db/log';
 import { addWater, waterTotal } from '../../db/water';
@@ -7,6 +8,7 @@ import { logWeight } from '../../db/weight';
 import { saveExercise, saveRoutine } from '../../db/workouts';
 import { getDayTargets, setTargets } from '../../db/targets';
 import { renderAt, user } from '../../test/render';
+import { watchForUpdates } from '../../pwa/updates';
 
 beforeEach(async () => {
   await resetDb();
@@ -23,6 +25,12 @@ test('the app opens on Home: today, calories, water, weight and the way to the f
   expect(screen.getByRole('link', { name: '+ Log food' })).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Settings' })).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Workouts' })).toHaveAttribute('href', '#/workouts');
+});
+test('Home shows no calories until the day has been read, instead of a wrong 0', async () => {
+  await quickAdd((await createMeal('2026-11-23')).id, 'Lunch', { kcal: 700 });
+  renderAt('#/');
+  expect(screen.getByRole('region', { name: 'Totals' })).toBeEmptyDOMElement();
+  expect(await screen.findByText('700 kcal')).toBeInTheDocument();
 });
 test('swiping back to Home during a workout stays on Home', async () => {
   const bench = await saveExercise({ name: 'Bench', muscle: 'Chest', unit: 'kg', eachSide: false, note: '' });
@@ -85,12 +93,16 @@ test('Food log and + Log food lead where they say', async () => {
   await user.click(await screen.findByRole('link', { name: '+ Log food' }));
   expect(await screen.findByRole('button', { name: 'New meal' })).toBeInTheDocument();
 });
-test('the backup reminder shows on Home when a backup is due', async () => {
+test('the backup reminder says whether there has ever been a backup', async () => {
   vi.setSystemTime(new Date('2026-10-01T10:00:00Z'));
   await quickAdd((await createMeal('2026-10-01')).id, undefined, { kcal: 1 });
   vi.setSystemTime(new Date('2026-11-23T10:00:00Z'));
   renderAt('#/');
+  expect(await screen.findByText('No backup yet — Export now')).toBeInTheDocument();
+  await setLastExportAt('2026-11-01T10:00:00.000Z');
   expect(await screen.findByText('Last backup over 14 days ago — Export now')).toBeInTheDocument();
+  await setLastExportAt('2026-11-20T10:00:00.000Z');
+  await waitFor(() => expect(screen.queryByText(/Export now/)).toBeNull());
 });
 test('opening the app after midnight shows the new day, with no water yet', async () => {
   vi.setSystemTime(new Date('2026-11-23T22:00:00Z'));
@@ -118,9 +130,25 @@ test('on a planned training day Home starts on Training day, and Rest day switch
 });
 test('without rest-day targets there is no switch', async () => {
   renderAt('#/');
-  await waitFor(() => expect(screen.getByRole('region', { name: 'Totals' })).toHaveAttribute('aria-busy', 'false'));
+  expect(await screen.findByText('0 kcal')).toBeInTheDocument();
   expect(screen.queryByRole('radiogroup', { name: 'Kind of day' })).toBeNull();
   await setTargets('2026-11-01', { kcal: 2300 });
   expect(await screen.findByText('0 / 2300 kcal')).toBeInTheDocument();
   expect(screen.queryByRole('radiogroup', { name: 'Kind of day' })).toBeNull();
+});
+test('when an update arrives while the app is in use, Home offers to restart into it', async () => {
+  const workers = Object.assign(new EventTarget(), { controller: {}, register: async () => ({ update: async () => {} }) });
+  const reload = vi.fn();
+  sessionStorage.clear();
+  const stop = watchForUpdates({ workers: workers as unknown as ServiceWorkerContainer, reload });
+  renderAt('#/');
+  expect(await screen.findByRole('link', { name: 'Food log' })).toBeInTheDocument();
+  expect(screen.queryByText('Update ready')).toBeNull();
+  document.dispatchEvent(new Event('pointerdown'));
+  act(() => void workers.dispatchEvent(new Event('controllerchange')));
+  expect(await screen.findByText('Update ready')).toBeInTheDocument();
+  expect(reload).not.toHaveBeenCalled();
+  await user.click(screen.getByRole('button', { name: 'Restart' }));
+  expect(reload).toHaveBeenCalledTimes(1);
+  stop();
 });

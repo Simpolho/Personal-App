@@ -1,4 +1,5 @@
-import { matchesKey, normalize, queryWords } from '../domain/search';
+import { NUTRIENT_KEYS } from '../domain/nutrients';
+import { matchesKey, normalize, queryWords, searchRank } from '../domain/search';
 import { db, tablesGeneration } from './db';
 import { isLive } from './records';
 import type { Food, FoodUsage, Recipe, TableFood } from './types';
@@ -79,39 +80,55 @@ const wasLogged = (u: FoodUsage) => u.lastAmount > 0 && u.lastUsedAt !== '';
 const newestFirst = (a: FoodUsage, b: FoodUsage) => b.lastUsedAt.localeCompare(a.lastUsedAt);
 const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
 
+/** Table foods with exactly the same name can't be told apart on screen, so a search lists only one of them. */
+const sameName = (f: TableFood) => `${f.source}|${f.name}`;
+/** The one with the most values known; then the most servings. */
+const moreComplete = (a: TableFood, b: TableFood) => {
+  const known = (f: TableFood) => NUTRIENT_KEYS.filter((k) => f.nutrients[k] !== undefined).length;
+  return known(a) - known(b) || a.servings.length - b.servings.length;
+};
+
 /**
- * Searches everything, ignoring case and accents and matching word starts. Order: used and
- * favourite items (most recent first), then saved foods and recipes (by name), then table
- * foods (shorter names first).
+ * Searches everything by name and brand, ignoring case, accents and small words, and matching word
+ * starts and plurals. Order: used and favourite items (most recent first), then saved foods and
+ * recipes (by name), then table foods (the food itself before dishes made with it).
  */
 export async function searchAll(query: string, limit = 50): Promise<SearchResult[]> {
   if (normalize(query).length < 2) return [];
   const words = queryWords(query);
   const s = await loadSources();
-  const hit = (name: string) => matchesKey(words, normalize(name));
+  const hit = (...texts: (string | undefined)[]) => matchesKey(words, normalize(texts.filter(Boolean).join(' ')));
 
   const used: SearchResult[] = [];
   const usedRefs = new Set<string>();
+  const usedNames = new Set<string>();
   for (const u of s.usage.filter((u) => u.favourite || wasLogged(u)).sort(newestFirst)) {
     const result = resolveUsed(u.foodRef, s);
     if (!result) continue;
     const table = s.tables.get(u.foodRef);
-    if (!(table ? matchesKey(words, table.searchKey) : hit(result.name))) continue;
+    if (!(table ? matchesKey(words, table.searchKey) : hit(result.name, result.detail))) continue;
     used.push(result);
     usedRefs.add(u.foodRef);
+    if (table) usedNames.add(sameName(table));
   }
 
   const saved: SearchResult[] = [];
-  for (const f of s.foods.values()) if (!usedRefs.has(f.id) && hit(f.name)) saved.push(fromFood(f, 1));
+  for (const f of s.foods.values()) if (!usedRefs.has(f.id) && hit(f.name, f.brand)) saved.push(fromFood(f, 1));
   for (const r of s.recipes.values()) if (!usedRefs.has(r.id) && hit(r.name)) saved.push(fromRecipe(r, 1));
   saved.sort(byName);
 
   const tables: SearchResult[] = [];
   if (used.length + saved.length < limit) {
+    const found = new Map<string, TableFood>();
     for (const f of s.tables.values()) {
-      if (!usedRefs.has(f.id) && matchesKey(words, f.searchKey)) tables.push(fromTable(f, 2));
+      const name = sameName(f);
+      if (usedNames.has(name) || !matchesKey(words, f.searchKey)) continue;
+      const other = found.get(name);
+      if (!other || moreComplete(f, other) > 0) found.set(name, f);
     }
-    tables.sort((a, b) => a.name.length - b.name.length || byName(a, b));
+    const ranked = [...found.values()].map((food) => ({ food, rank: searchRank(words, food.searchKey) }));
+    ranked.sort((a, b) => a.rank - b.rank || a.food.name.length - b.food.name.length || byName(a.food, b.food));
+    tables.push(...ranked.map(({ food }) => fromTable(food, 2)));
   }
 
   return [...used, ...saved, ...tables].slice(0, limit);

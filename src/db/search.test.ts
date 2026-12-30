@@ -2,6 +2,8 @@ import { beforeEach, expect, test } from 'vitest';
 import { db, resetDb } from './db';
 import { deleteFood, recordUsage, saveFood, setFavourite } from './foods';
 import { newRecord } from './records';
+import type { TableFood } from './types';
+import { normalize } from '../domain/search';
 import { favouriteItems, recentItems, recipeItems, searchAll } from './search';
 
 beforeEach(async () => {
@@ -40,4 +42,37 @@ test('recent, favourite and recipe lists', async () => {
   expect((await recentItems()).map((r) => r.name)).toEqual(['Granola', 'Arroz agulha, cru']);
   expect((await favouriteItems()).map((r) => r.name)).toEqual(['Arroz carolino, cozido']);
   expect((await recipeItems()).map((r) => [r.kind, r.name])).toEqual([['recipe', 'Papas']]);
+});
+test('a food is found by its brand, before and after it has been logged', async () => {
+  const skyr = await saveFood({ name: 'Skyr natural', brand: 'Hacendado', basis: '100g', nutrients: {}, servings: [] });
+  const refs = async (query: string) => (await searchAll(query)).map((r) => r.ref);
+  expect(await refs('hacendado')).toEqual([skyr.id]);
+  expect(await refs('skyr hacendado')).toEqual([skyr.id]);
+  await recordUsage(skyr.id, 150, 'g');
+  expect(await refs('skyr hacendado')).toEqual([skyr.id]);
+});
+const table = (id: string, name: string, nutrients: TableFood['nutrients'] = {}): TableFood => ({
+  id, name, source: id.startsWith('usda') ? 'usda' : 'insa', basis: '100g', nutrients, servings: [], searchKey: normalize(name),
+});
+test('table foods: the plain food first, dishes with it after, and shorter names first', async () => {
+  await db.tableFoods.bulkPut(['Bolo de arroz', 'Arroz doce', 'Arroz de pato', 'Arroz cozido simples'].map((n, i) => table(`insa:${10 + i}`, n)));
+  expect((await searchAll('arroz')).map((r) => r.name)).toEqual([
+    'Arroz agulha, cru', 'Arroz cozido simples', 'Arroz carolino, cozido', 'Arroz doce', 'Arroz de pato', 'Bolo de arroz',
+  ]);
+});
+test('table foods with the same name are listed once: the one used before, else the most complete', async () => {
+  await db.tableFoods.bulkPut([
+    table('usda:1', 'Raspberries, raw', { kcal: 57 }),
+    table('usda:2', 'Raspberries, raw', { kcal: 52, fibre: 6.5 }),
+    table('usda:3', 'Raspberries, raw', { kcal: 57 }),
+  ]);
+  expect((await searchAll('raspberries')).map((r) => r.ref)).toEqual(['usda:2']);
+  await recordUsage('usda:3', 100, 'g');
+  expect((await searchAll('raspberries')).map((r) => r.ref)).toEqual(['usda:3']);
+});
+test('names that differ only in a sign are different foods', async () => {
+  await db.tableFoods.bulkPut([table('insa:714', 'Vinho tinto <12,5% vol.'), table('insa:715', 'Vinho tinto ≥12,5% vol.')]);
+  expect((await searchAll('vinho')).map((r) => r.ref).sort()).toEqual(['insa:714', 'insa:715']);
+  await recordUsage('insa:714', 150, 'ml');
+  expect((await searchAll('vinho')).map((r) => r.ref)).toEqual(['insa:714', 'insa:715']);
 });

@@ -18,7 +18,7 @@ export function NutrientPreview({
   dayTotals: Nutrients;
   targets: TargetValues | null;
 }) {
-  const left = nutrients ? leftAfterText(targets, sumNutrients([dayTotals, nutrients])) : null;
+  const { left, over } = (nutrients && leftAfterText(targets, sumNutrients([dayTotals, nutrients]))) ?? { left: null, over: null };
   return (
     <section aria-label="This amount" className={`${card} space-y-3 p-4`}>
       <p className="text-2xl font-semibold tabular-nums">{`${formatNutrient('kcal', nutrients?.kcal)} kcal`}</p>
@@ -35,7 +35,12 @@ export function NutrientPreview({
           );
         })}
       </dl>
-      {left && <p className="border-t border-line pt-3 text-sm font-medium text-accent-soft">{left}</p>}
+      {(left || over) && (
+        <div className="space-y-1 border-t border-line pt-3 text-sm font-medium">
+          {left && <p className="text-accent-soft">{left}</p>}
+          {over && <p className="text-warn">{over}</p>}
+        </div>
+      )}
     </section>
   );
 }

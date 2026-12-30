@@ -15,6 +15,8 @@ import { Field, Screen } from '../components/ui';
 import { formatNumber } from '../format';
 import { NUTRIENT_LABELS } from '../labels';
 import { btnPrimary, btnSecondary, card, errorText, input, sectionTitle } from '../styles';
+import { useSave } from '../useSave';
+import { useToday } from '../useToday';
 
 const okText = 'text-sm font-medium text-good';
 
@@ -24,18 +26,31 @@ const COLUMNS: { id: Column; heading: string; suffix: string }[] = [
   { id: 'rest', heading: 'Rest day', suffix: 'rest day' },
 ];
 
-function TargetsForm({ current, today }: { current: TargetSets | null; today: string }) {
-  const [values, setValues] = useState<Record<Column, Record<TargetKey, string>>>(() => {
-    const start = { main: {}, rest: {} } as Record<Column, Record<TargetKey, string>>;
-    for (const { id } of COLUMNS) {
-      for (const key of TARGET_KEYS) {
-        const value = current?.[id][key];
-        start[id][key] = value === undefined ? '' : formatNumber(value);
-      }
+type TargetText = Record<Column, Record<TargetKey, string>>;
+
+function targetText(sets: TargetSets | null): TargetText {
+  const text = { main: {}, rest: {} } as TargetText;
+  for (const { id } of COLUMNS) {
+    for (const key of TARGET_KEYS) {
+      const value = sets?.[id][key];
+      text[id][key] = value === undefined ? '' : formatNumber(value);
     }
-    return start;
-  });
+  }
+  return text;
+}
+
+function TargetsForm({ current, today }: { current: TargetSets | null; today: string }) {
+  const [values, setValues] = useState(() => targetText(current));
+  const saved = JSON.stringify(current);
+  const [shown, setShown] = useState(saved);
+  // Targets changed elsewhere (restoring a backup) replace what the boxes show, so Save can't put
+  // the old ones back, or turn the restored ones off.
+  if (saved !== shown) {
+    setShown(saved);
+    setValues(targetText(current));
+  }
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const { busy, run } = useSave((text) => setNote({ ok: false, text }));
 
   async function save() {
     const sets: Record<Column, TargetValues> = { main: {}, rest: {} };
@@ -47,9 +62,11 @@ function TargetsForm({ current, today }: { current: TargetSets | null; today: st
         sets[id][key] = value;
       }
     }
-    await setTargets(today, sets.main, sets.rest);
-    const any = Object.keys(sets.main).length > 0 || Object.keys(sets.rest).length > 0;
-    setNote({ ok: true, text: any ? 'Targets saved. Earlier days keep the targets they had.' : 'Targets turned off from today.' });
+    await run(async () => {
+      await setTargets(today, sets.main, sets.rest);
+      const any = Object.keys(sets.main).length > 0 || Object.keys(sets.rest).length > 0;
+      setNote({ ok: true, text: any ? 'Targets saved. Earlier days keep the targets they had.' : 'Targets turned off from today.' });
+    });
   }
 
   return (
@@ -84,7 +101,7 @@ function TargetsForm({ current, today }: { current: TargetSets | null; today: st
           ))}
         </div>
         {note && <p role={note.ok ? 'status' : 'alert'} className={note.ok ? okText : errorText}>{note.text}</p>}
-        <button type="button" className={`${btnPrimary} w-full`} onClick={() => void save()}>
+        <button type="button" className={`${btnPrimary} w-full`} disabled={busy} onClick={() => void save()}>
           Save — applies from today
         </button>
       </div>
@@ -108,6 +125,7 @@ function WaterForm({ current }: { current: WaterSettings }) {
   const [values, setValues] = useState(() => waterText(current));
   const [shown, setShown] = useState(current);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const { busy, run } = useSave((text) => setNote({ ok: false, text }));
   // Settings changed elsewhere (restoring a backup) replace what the boxes show, so an old value
   // can't be saved back over the restored one.
   if (WATER_FIELDS.some(({ key }) => current[key] !== shown[key])) {
@@ -122,9 +140,10 @@ function WaterForm({ current }: { current: WaterSettings }) {
       if (value === null || Math.round(value) <= 0) return setNote({ ok: false, text: `${label}: enter a number` });
       next[key] = Math.round(value);
     }
-    setShown(next);
-    await setWaterSettings(next);
-    setNote({ ok: true, text: 'Water settings saved.' });
+    await run(async () => {
+      await setWaterSettings(next);
+      setNote({ ok: true, text: 'Water settings saved.' });
+    });
   }
 
   return (
@@ -149,7 +168,7 @@ function WaterForm({ current }: { current: WaterSettings }) {
           ))}
         </div>
         {note && <p role={note.ok ? 'status' : 'alert'} className={note.ok ? okText : errorText}>{note.text}</p>}
-        <button type="button" className={`${btnPrimary} w-full`} onClick={() => void save()}>
+        <button type="button" className={`${btnPrimary} w-full`} disabled={busy} onClick={() => void save()}>
           Save water settings
         </button>
       </div>
@@ -300,7 +319,7 @@ function StorageSection() {
 }
 
 export function SettingsScreen() {
-  const today = localDate(new Date());
+  const today = useToday();
   const current = useLiveQuery(() => getTargetSetsFor(today), [today]);
   const water = useLiveQuery(() => getWaterSettings(), []);
 

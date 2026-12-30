@@ -26,10 +26,10 @@ export function parseLift(input: string): number | null {
   return Number(text);
 }
 
-/** Typed reps: a whole number from 1 to 100. */
+/** Typed reps (or seconds, for a plank): a whole number from 1 to 999. */
 export function parseReps(input: string): number | null {
   const value = parseAmount(input);
-  if (value === null || !Number.isInteger(value) || value < 1 || value > 100) return null;
+  if (value === null || !Number.isInteger(value) || value < 1 || value > 999) return null;
   return value;
 }
 
@@ -59,6 +59,43 @@ export function setKg(weight: number | undefined, unit: EntryUnit, exercise: Pic
 export function finishedVersion(w: Workout, finishedAt: string): Workout | null {
   const entries = w.entries.map((e) => ({ ...e, sets: e.sets.filter((s) => s.done) })).filter((e) => e.sets.length > 0);
   return entries.length === 0 ? null : { ...w, entries, finishedAt };
+}
+
+const HOUR_MS = 3_600_000;
+/** This long after a tick the training was over: a later tick is a correction, and Finish was forgotten. */
+const SAME_TRAINING_MS = 3 * HOUR_MS;
+const between = (from: string, to: string) => Date.parse(to) - Date.parse(from);
+const ticks = (w: Workout) => w.entries.reduce((n, e) => n + e.sets.filter((s) => s.done).length, 0);
+
+/** `after`, remembering the time if a set was ticked since `before`. */
+export function noteTicks(before: Workout, after: Workout, now: string): Workout {
+  const newTick = ticks(after) > ticks(before) && between(before.lastTickAt ?? before.startedAt, now) <= SAME_TRAINING_MS;
+  return newTick ? { ...after, lastTickAt: now } : after;
+}
+
+/** True for a workout logged afterwards (older ones aren't marked, but were made well after they "started"). */
+export function isPastLog(w: Workout): boolean {
+  return w.past === true || between(w.startedAt, w.createdAt) > HOUR_MS;
+}
+
+/**
+ * When a workout ended, if Finish is tapped `now`: now, or its last tick if that was hours ago.
+ * Its start, meaning "no length", for one logged afterwards or when there's no telling.
+ */
+export function endOf(w: Workout, now: string): string {
+  if (isPastLog(w)) return w.startedAt;
+  const last = w.lastTickAt ?? w.startedAt;
+  return between(last, now) > SAME_TRAINING_MS ? last : now;
+}
+
+/**
+ * The last tick, when Finish comes one to three hours after it: forgotten, or still going (a ride
+ * after the weights)? Only the person knows, so the screen asks. Null when there's nothing to ask.
+ */
+export function forgottenSince(w: Workout, now: string): string | null {
+  if (isPastLog(w) || !w.lastTickAt) return null;
+  const gap = between(w.lastTickAt, now);
+  return gap > HOUR_MS && gap <= SAME_TRAINING_MS ? w.lastTickAt : null;
 }
 
 /** Done, not a warm-up, and with reps: the sets that count. */

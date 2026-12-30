@@ -3,26 +3,30 @@ import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { createMeal, getDay } from '../../db/log';
 import { Screen } from '../components/ui';
-import { card, row, sectionTitle } from '../styles';
+import { card, errorText, row, sectionTitle } from '../styles';
+import { useSave } from '../useSave';
 
 /** "Add to…": a new meal, a saved meal, or one of the day's meals. */
 export function LogFoodSheet() {
   const { date = '' } = useParams();
   const navigate = useNavigate();
   const day = useLiveQuery(() => getDay(date), [date]);
-  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const { busy, run } = useSave(setError);
 
-  async function newMeal() {
-    if (busy) return;
-    setBusy(true);
-    const meal = await createMeal(date);
-    navigate(`/meal/${meal.id}/add`);
+  function newMeal() {
+    setError('');
+    return run(async () => {
+      const meal = await createMeal(date);
+      navigate(`/meal/${meal.id}/add`);
+    });
   }
 
   return (
     <Screen title="Add to…" back={`/day/${date}`}>
+      {error && <p role="alert" className={errorText}>{error}</p>}
       <div className={`${card} divide-y divide-line overflow-hidden`}>
-        <button type="button" className={row} onClick={() => void newMeal()}>
+        <button type="button" className={row} disabled={busy} onClick={() => void newMeal()}>
           <span>
             <span aria-hidden="true" className="mr-2 text-accent-soft">+</span>
             New meal

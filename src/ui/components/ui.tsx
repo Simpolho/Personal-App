@@ -1,10 +1,8 @@
-import type { ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { setBackGuard } from '../backGuard';
+import { ConfirmDialog } from './ConfirmDialog';
 
-/**
- * Page frame: a top bar with an optional back link and a title, then the content in one column.
- * `footer` is pinned to the bottom of the screen, where the thumb is.
- */
 /**
  * A screen exactly the display's height: the header and footer are ordinary rows and only the
  * middle scrolls. Nothing is pinned (fixed or sticky): after the keyboard closes, iOS 26 can draw a
@@ -26,14 +24,58 @@ export function ScreenFrame({ header, footer, children }: { header: ReactNode; f
   );
 }
 
-export function Screen({ title, back, footer, children }: { title: string; back?: string; footer?: ReactNode; children?: ReactNode }) {
+/**
+ * A screen with a title and an optional Back. With `unsaved` (a form with changes), Back and swiping
+ * back ask before leaving, so nothing typed is lost by accident.
+ */
+export function Screen({
+  title,
+  back,
+  unsaved = false,
+  footer,
+  children,
+}: {
+  title: string;
+  back?: string;
+  unsaved?: boolean;
+  footer?: ReactNode;
+  children?: ReactNode;
+}) {
+  const navigate = useNavigate();
+  const [leaving, setLeaving] = useState(false);
+
+  // A swipe from the edge moves through the phone's history without asking anyone. While there are
+  // changes, the router isn't told, the step is undone, and the question is asked.
+  useEffect(() => {
+    if (!unsaved) return;
+    const place = (state: unknown) => (state as { idx?: number } | null)?.idx; // the router numbers every step
+    const here = place(window.history.state);
+    setBackGuard((event) => {
+      event.stopImmediatePropagation();
+      const there = place(event.state);
+      if (there === here) return; // back on the form
+      window.history.go(here !== undefined && there !== undefined ? here - there : 1);
+      setLeaving(true);
+    });
+    return () => setBackGuard(null);
+  }, [unsaved]);
+
   return (
     <ScreenFrame
       footer={footer}
       header={
         <div className="flex min-h-12 items-center gap-1 px-2">
           {back !== undefined && (
-            <Link to={back} aria-label="Back" className="flex size-11 items-center justify-center text-2xl text-accent-soft">
+            <Link
+              to={back}
+              aria-label="Back"
+              className="flex size-11 items-center justify-center text-2xl text-accent-soft"
+              onClick={(e) => {
+                if (!unsaved) return;
+                e.preventDefault();
+                setLeaving(true);
+              }}
+            >
               <span aria-hidden="true">‹</span>
             </Link>
           )}
@@ -42,6 +84,16 @@ export function Screen({ title, back, footer, children }: { title: string; back?
       }
     >
       {children}
+      {leaving && back !== undefined && (
+        <ConfirmDialog
+          title="Leave without saving?"
+          message="What you changed here will be lost."
+          confirmLabel="Discard"
+          cancelLabel="Keep editing"
+          onCancel={() => setLeaving(false)}
+          onConfirm={() => navigate(back)}
+        />
+      )}
     </ScreenFrame>
   );
 }

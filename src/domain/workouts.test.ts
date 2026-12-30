@@ -2,10 +2,14 @@ import { expect, test } from 'vitest';
 import type { EntryUnit, Exercise, ExerciseUnit, MuscleGroup, Routine, Workout, WorkoutEntry, WorkoutSet } from '../db/types';
 import {
   cleanUpUnits,
+  endOf,
   formatElapsed,
   formatLast,
   formatTarget,
+  forgottenSince,
+  isPastLog,
   MUSCLE_GROUPS,
+  noteTicks,
   parseLift,
   parseReps,
   prefillSets,
@@ -60,7 +64,8 @@ test('weights and reps are parsed from what is typed', () => {
   expect(parseReps('8')).toBe(8);
   expect(parseReps('0')).toBeNull();
   expect(parseReps('8.5')).toBeNull();
-  expect(parseReps('101')).toBeNull();
+  expect(parseReps('120')).toBe(120); // seconds of a plank
+  expect(parseReps('1000')).toBeNull();
 });
 
 test('a set weight in kg, from each unit', () => {
@@ -209,4 +214,51 @@ test('cleanUpUnits on clean data changes nothing', () => {
     workouts: [workout([entry('Bench', 'kg', [set(60, 8)]), entry('LegExt', 'plates', [set(16, 12)])])],
   };
   expect(cleanUpUnits(data, NOW)).toEqual({ exercises: [], routines: [], workouts: [] });
+});
+
+/** A workout started at 18:00 on 23 Nov, with sets ticked at these times ("19:05", or "24T08:30" for the next day). */
+const at = (t: string) => `2026-11-${t.includes('T') ? t : `23T${t}`}:00.000Z`;
+const tickedAt = (...times: string[]) => {
+  const one = workout([entry('bench', 'kg', [set(60, 8)])]);
+  let w: Workout = { ...one, startedAt: at('18:00'), createdAt: at('18:00'), entries: [entry('bench', 'kg', times.map(() => set(60, 8, { done: false })))] };
+  times.forEach((time, i) => {
+    const next = { ...w, entries: w.entries.map((e) => ({ ...e, sets: e.sets.map((s, j) => (j === i ? { ...s, done: true } : s)) })) };
+    w = noteTicks(w, next, at(time));
+  });
+  return w;
+};
+const minutesWhenFinished = (w: Workout, time: string) => (Date.parse(endOf(w, at(time))) - Date.parse(w.startedAt)) / 60_000;
+
+test('a workout ends when Finish is tapped', () => {
+  expect(minutesWhenFinished(tickedAt('18:20', '19:05'), '19:06')).toBe(66);
+  expect(minutesWhenFinished(tickedAt('18:20', '19:05'), '20:15')).toBe(135); // a ride after the weights
+  expect(minutesWhenFinished(tickedAt('20:30'), '20:31')).toBe(151); // everything ticked at the end
+});
+test('hours after the last tick, Finish was forgotten: it ended at that tick', () => {
+  expect(minutesWhenFinished(tickedAt('18:20', '19:05'), '23:30')).toBe(65);
+  expect(minutesWhenFinished(tickedAt('18:20', '19:05'), '24T08:30')).toBe(65);
+  expect(minutesWhenFinished(tickedAt('18:20', '19:05', '24T08:29'), '24T08:30')).toBe(65); // a set ticked the next morning is a correction
+});
+test('one to three hours after the last tick it could be either, so the screen asks', () => {
+  const w = tickedAt('18:20', '19:05');
+  expect(['19:06', '20:05', '20:06', '22:05', '22:06'].map((t) => forgottenSince(w, at(t)))).toEqual([null, null, at('19:05'), at('19:05'), null]);
+  expect(forgottenSince({ ...w, past: true }, at('21:00'))).toBeNull();
+  expect(forgottenSince({ ...w, lastTickAt: undefined }, at('20:30'))).toBeNull();
+});
+test("if there's no telling when it ended, it has no length", () => {
+  expect(minutesWhenFinished(tickedAt('24T08:29'), '24T08:30')).toBe(0);
+  expect(minutesWhenFinished({ ...tickedAt('18:20'), lastTickAt: undefined }, '24T08:30')).toBe(0); // ticked before the app kept the time
+  expect(minutesWhenFinished({ ...tickedAt('18:20'), lastTickAt: undefined }, '19:00')).toBe(60);
+  expect(minutesWhenFinished({ ...tickedAt('18:20'), past: true }, '19:00')).toBe(0); // logged afterwards
+});
+test('only a newly ticked set counts as a tick', () => {
+  const w = tickedAt('18:20');
+  const typed = { ...w, entries: [entry('bench', 'kg', [set(60, 10)])] };
+  expect(noteTicks(w, typed, at('18:40')).lastTickAt).toBe(at('18:20'));
+  expect(noteTicks(w, { ...w, entries: [entry('bench', 'kg', [set(60, 8, { done: false })])] }, at('18:40')).lastTickAt).toBe(at('18:20'));
+});
+test('a workout logged afterwards is told apart, also one made before the app marked them', () => {
+  expect(isPastLog({ ...tickedAt('18:20'), past: true })).toBe(true);
+  expect(isPastLog(tickedAt('18:20'))).toBe(false);
+  expect(isPastLog({ ...tickedAt('18:20'), createdAt: at('24T10:00') })).toBe(true);
 });

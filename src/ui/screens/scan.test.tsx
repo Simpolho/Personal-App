@@ -5,6 +5,7 @@ import { resetDb } from '../../db/db';
 import { listFoods, saveFood } from '../../db/foods';
 import { createMeal } from '../../db/log';
 import type { Meal } from '../../db/types';
+import { selectNumbersOnFocus } from '../../selectNumbers';
 import { renderAt, user } from '../../test/render';
 
 // The camera is replaced by a stand-in: each test says what it "sees".
@@ -214,4 +215,33 @@ test('Try again that fails again says so, and can be tapped again', async () => 
   expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled();
   expect(screen.getByRole('heading', { name: 'New food' })).toBeInTheDocument();
   expect(fetchMock).toHaveBeenCalledTimes(2);
+});
+test('a mistyped barcode can be corrected digit by digit', async () => {
+  const stop = selectNumbersOnFocus();
+  renderAt(`#/meal/${(await createMeal('2026-11-16')).id}/scan`);
+  const box = await screen.findByLabelText('Barcode');
+  await user.type(box, '56012341234');
+  await user.tab();
+  await user.click(box);
+  await new Promise((r) => setTimeout(r, 200));
+  await user.keyboard('7');
+  expect(box).toHaveValue('560123412347');
+  stop();
+});
+test('an answer that arrives while the label is being typed does not replace what was typed', async () => {
+  fetchMock.mockImplementationOnce(async () => {
+    throw new TypeError('Load failed');
+  });
+  camera.mode = { kind: 'codes', codes: ['3017624010701'] };
+  renderAt(`#/meal/${meal.id}/scan`);
+  await screen.findByRole('heading', { name: 'New food' });
+  let answer: (r: Response) => void = () => {};
+  fetchMock.mockImplementationOnce(() => new Promise<Response>((resolve) => (answer = resolve)));
+  await user.click(screen.getByRole('button', { name: 'Try again' }));
+  await user.type(screen.getByLabelText('Name'), 'Creme de avelã');
+  answer(new Response(JSON.stringify(nutella)));
+  expect(await screen.findByRole('button', { name: 'Try again' })).toBeEnabled();
+  await new Promise((r) => setTimeout(r, 50));
+  expect(screen.getByRole('heading', { name: 'New food' })).toBeInTheDocument();
+  expect(screen.getByLabelText('Name')).toHaveValue('Creme de avelã');
 });

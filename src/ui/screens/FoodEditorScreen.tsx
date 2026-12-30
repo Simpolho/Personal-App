@@ -12,6 +12,8 @@ import { Field, Screen } from '../components/ui';
 import { formatNumber } from '../format';
 import { NUTRIENT_LABELS } from '../labels';
 import { btnDanger, btnPrimary, btnSecondary, card, errorText, input } from '../styles';
+import { useChanged } from '../useChanged';
+import { useSave } from '../useSave';
 
 type ServingRow = { label: string; grams: string };
 
@@ -62,10 +64,12 @@ function FoodForm({
     if (!barcode || !mealId) return;
     const controller = new AbortController();
     retryLookup.current = controller;
+    const before = contents.current;
     setRetry('busy');
     const outcome = await resolveBarcode(barcode, undefined, controller.signal);
     if (controller.signal.aborted) return; // the person left meanwhile
     if (outcome.kind === 'offline' || outcome.kind === 'error') return setRetry('failed');
+    if (contents.current !== before) return setRetry('idle'); // typed in meanwhile: that stays
     const { to, state } = scanDestination(mealId, barcode, outcome);
     navigate(to, { replace: true, state });
   }
@@ -84,8 +88,14 @@ function FoodForm({
     () => source?.servings.map((s) => ({ label: s.label, grams: formatNumber(s.grams) })) ?? [],
   );
   const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const unsaved = useChanged({ name, brand, basis, values, servings });
+  /** What the form holds right now, for the lookup above to compare. */
+  const contents = useRef('');
+  useEffect(() => {
+    contents.current = JSON.stringify({ name, brand, basis, values, servings });
+  });
+  const { busy, run } = useSave(setError);
 
   const unit = basis === '100g' ? 'g' : 'ml';
   const addPath = mealId ? `/meal/${mealId}/add` : '/';
@@ -97,7 +107,6 @@ function FoodForm({
   }
 
   async function save() {
-    if (busy) return;
     if (name.trim() === '') return setError('Enter a name');
     const nutrients: Nutrients = {};
     for (const key of NUTRIENT_KEYS) {
@@ -120,24 +129,24 @@ function FoodForm({
       if (cleanServings.some((s) => s.label.toLowerCase() === label.toLowerCase())) return setError(`Two servings are called “${label}”`);
       cleanServings.push({ label, grams });
     }
-    setBusy(true);
-    const saved = await saveFood({
-      id: existing?.id,
-      source: existing?.source ?? (draft ? 'off' : undefined),
-      barcode: knownBarcode,
-      sourceId: existing?.sourceId ?? draft?.sourceId,
-      name,
-      brand,
-      basis,
-      nutrients,
-      servings: cleanServings,
+    await run(async () => {
+      const saved = await saveFood({
+        id: existing?.id,
+        source: existing?.source ?? (draft ? 'off' : undefined),
+        barcode: knownBarcode,
+        sourceId: existing?.sourceId ?? draft?.sourceId,
+        name,
+        brand,
+        basis,
+        nutrients,
+        servings: cleanServings,
+      });
+      navigate(mealId ? `/meal/${mealId}/add/${saved.id}` : '/', { replace: true });
     });
-    if (mealId) navigate(`/meal/${mealId}/add/${saved.id}`, { replace: true });
-    else navigate('/', { replace: true });
   }
 
   return (
-    <Screen title={draft ? 'Check the label' : existing ? 'Edit food' : 'New food'} back={back}>
+    <Screen title={draft ? 'Check the label' : existing ? 'Edit food' : 'New food'} back={back} unsaved={unsaved}>
       {note && (
         <div className="space-y-2 rounded-xl bg-warn/15 p-3 text-sm text-warn ring-1 ring-warn/30">
           <p role="note">{note}</p>

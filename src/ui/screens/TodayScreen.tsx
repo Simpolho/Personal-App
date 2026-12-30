@@ -3,18 +3,21 @@ import { useEffect } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { getDay, removeEmptyMeals, setDayComplete, setDayKind } from '../../db/log';
 import { getDayTargets } from '../../db/targets';
-import { addDays, formatDayLabel, localDate } from '../../domain/dates';
+import { addDays, formatDayLabel } from '../../domain/dates';
 import { formatNutrient } from '../../domain/nutrients';
 import { TotalsCard } from '../components/TotalsCard';
 import { ScreenFrame } from '../components/ui';
 import { describeAmount } from '../format';
+import { recipesPath } from '../recipeLinks';
 import { btnPrimary, btnSecondary, card } from '../styles';
+import { useToday } from '../useToday';
 
 const arrow = 'flex size-11 items-center justify-center rounded-full text-2xl text-accent-soft active:bg-raised';
 
 export function TodayScreen() {
   const { date = '' } = useParams();
   const navigate = useNavigate();
+  const today = useToday();
   const valid = /^\d{4}-\d{2}-\d{2}$/.test(date);
 
   const day = useLiveQuery(() => (valid ? getDay(date) : undefined), [date, valid]);
@@ -27,7 +30,6 @@ export function TodayScreen() {
 
   if (!valid) return <Navigate to="/" replace />;
 
-  const today = localDate(new Date());
   const meals = day?.meals ?? [];
 
   return (
@@ -111,7 +113,7 @@ export function TodayScreen() {
           Day complete
         </label>
 
-        <Link to="/recipes" className={`${btnSecondary} w-full`}>
+        <Link to={recipesPath(`/day/${date}`)} className={`${btnSecondary} w-full`}>
           Recipes
         </Link>
     </ScreenFrame>

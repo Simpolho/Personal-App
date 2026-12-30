@@ -5,11 +5,9 @@ import { db } from '../../db/db';
 import { isLive } from '../../db/records';
 import type { Exercise, ExerciseUnit, Workout, WorkoutEntry, WorkoutSet } from '../../db/types';
 import { deleteWorkout, lastSetsFor, saveWorkout, setExerciseNote, setExerciseUnit } from '../../db/workouts';
-import { formatDayLabel, localTime, nowIso } from '../../domain/dates';
+import { formatDayLabel, nowIso } from '../../domain/dates';
 import {
-  endOf,
   finishedVersion,
-  forgottenSince,
   formatElapsed,
   formatLast,
   formatTarget,
@@ -20,6 +18,7 @@ import {
   RPE_VALUES,
 } from '../../domain/workouts';
 import { ConfirmDialog } from '../components/ConfirmDialog';
+import { FinishDialog } from '../components/FinishDialog';
 import { Field, Screen } from '../components/ui';
 import { btnDanger, btnDone, btnSecondary, card, errorText } from '../styles';
 import { DateBox } from '../components/DateBox';
@@ -27,12 +26,6 @@ import { UnitSwitch } from '../components/UnitSwitch';
 import { historyPath } from '../exerciseLinks';
 import { useSaveOnLeave } from '../useSaveOnLeave';
 import { useToday } from '../useToday';
-
-/** "1 h 10 min" */
-function formatGap(from: string, to: string): string {
-  const minutes = Math.round((Date.parse(to) - Date.parse(from)) / 60_000);
-  return `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
-}
 
 /** Moves an ISO time by whole local days, keeping the time of day. */
 function shiftDays(iso: string, days: number): string {
@@ -380,12 +373,13 @@ export function WorkoutScreen() {
   const failed = useRef(false);
   const finishing = useRef(false);
   const [unsaved, setUnsaved] = useState(false);
-  const [dialog, setDialog] = useState<'discard' | 'delete' | null>(null);
+  /** When Finish was tapped, while its question is open. */
+  const [asking, setAsking] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const [removing, setRemoving] = useState<WorkoutEntry | null>(null);
   const [now, setNow] = useState(() => new Date());
   const [dateError, setDateError] = useState('');
-  const [lastSet, setLastSet] = useState<{ at: string; finishTapped: string } | null>(null);
   const today = useToday();
 
   useEffect(() => {
@@ -471,15 +465,10 @@ export function WorkoutScreen() {
     return () => document.removeEventListener('visibilitychange', onVisible);
   }, []);
 
-  /** Finishes now, or at `endedAt` once the person has said when it ended. */
-  async function finish(endedAt?: string) {
+  async function finish(endedAt: string, tappedAt: string) {
     const w = latest.current;
-    if (!w || finishing.current) return;
-    const at = nowIso();
-    const finished = finishedVersion(w, endedAt ?? endOf(w, at));
-    if (!finished) return setDialog('discard');
-    const forgotten = endedAt === undefined ? forgottenSince(w, at) : null;
-    if (forgotten) return setLastSet({ at: forgotten, finishTapped: at });
+    const finished = w && finishedVersion(w, endedAt, tappedAt);
+    if (!finished || finishing.current) return;
     // From the screen's own copy, through the same queue, so a save that failed earlier can't lose sets.
     finishing.current = true;
     enqueue(finished);
@@ -488,7 +477,7 @@ export function WorkoutScreen() {
       finishing.current = false;
       return;
     }
-    navigate(`/workout/${w.id}/recap`, { replace: true });
+    navigate(`/workout/${finished.id}/recap`, { replace: true });
   }
 
   /** Leaves for another screen once every change is saved, so that screen reads the latest workout. */
@@ -539,7 +528,7 @@ export function WorkoutScreen() {
                 {formatElapsed(workout.startedAt, now)}
               </span>
             )}
-            <button type="button" className={`${btnDone} px-8`} onClick={() => void finish()}>
+            <button type="button" className={`${btnDone} px-8`} onClick={() => setAsking(nowIso())}>
               Finish
             </button>
           </div>
@@ -617,7 +606,7 @@ export function WorkoutScreen() {
             <Link to={`/workout/${workout.id}/recap`} className={btnSecondary}>
               Recap
             </Link>
-            <button type="button" className={btnDanger} onClick={() => setDialog('delete')}>
+            <button type="button" className={btnDanger} onClick={() => setConfirmDelete(true)}>
               Delete workout
             </button>
           </div>
@@ -637,34 +626,20 @@ export function WorkoutScreen() {
           }}
         />
       )}
-      {lastSet && (
-        <ConfirmDialog
-          title={`Did it end at ${localTime(new Date(lastSet.at))}?`}
-          message={`That was your last ticked set, ${formatGap(lastSet.at, lastSet.finishTapped)} before you tapped Finish.`}
-          confirmLabel={`Yes, at ${localTime(new Date(lastSet.at))}`}
-          cancelLabel="No, just now"
-          safe
-          onCancel={() => {
-            setLastSet(null);
-            void finish(lastSet.finishTapped); // however late the answer comes
+      {asking && (
+        <FinishDialog
+          workout={workout}
+          tappedAt={asking}
+          onFinish={(endedAt) => {
+            setAsking(null);
+            void finish(endedAt, asking);
           }}
-          onConfirm={() => {
-            setLastSet(null);
-            void finish(lastSet.at);
-          }}
+          onDiscard={() => void remove()}
+          onKeepGoing={() => setAsking(null)}
         />
       )}
-      {dialog === 'discard' && (
-        <ConfirmDialog
-          title="Nothing is ticked"
-          message="Discard this workout?"
-          confirmLabel="Discard workout"
-          onCancel={() => setDialog(null)}
-          onConfirm={() => void remove()}
-        />
-      )}
-      {dialog === 'delete' && (
-        <ConfirmDialog title={`Delete ${workout.name}?`} confirmLabel="Delete" onCancel={() => setDialog(null)} onConfirm={() => void remove()} />
+      {confirmDelete && (
+        <ConfirmDialog title={`Delete ${workout.name}?`} confirmLabel="Delete" onCancel={() => setConfirmDelete(false)} onConfirm={() => void remove()} />
       )}
     </Screen>
   );

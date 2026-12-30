@@ -77,7 +77,7 @@ test('past workouts are listed newest first, with their length, and open', async
   renderAt('#/workouts');
   const list = within(await screen.findByRole('region', { name: 'Past workouts' }));
   const rows = await list.findAllByRole('link');
-  expect(rows.map((r) => r.textContent)).toEqual(['Sun 22 Nov · Lower B · 71 min', 'Fri 20 Nov · Upper B · 65 min']);
+  expect(rows.map((r) => r.textContent)).toEqual(['Sun 22 Nov · Lower B · 1 h 11 min', 'Fri 20 Nov · Upper B · 1 h 5 min']);
   await user.click(rows[0]!);
   await waitFor(() => expect(window.location.hash).toBe(`#/workout/${lb.id}`));
   expect(b.id).toBeTruthy();
@@ -98,6 +98,9 @@ test('a workout can be logged afterwards for an earlier date; it has no length',
   await user.type(region.getByLabelText('Set 1 reps'), '8');
   await user.click(region.getByRole('button', { name: 'Done set 1' }));
   await user.click(screen.getByRole('button', { name: 'Finish' }));
+  const question = await screen.findByRole('dialog', { name: 'Finish Upper B?' });
+  expect(question).toHaveTextContent(/^Finish Upper B\?1 set tickedFinishKeep going$/); // no time: there is no clock
+  await user.click(within(question).getByRole('button', { name: 'Finish' }));
   expect(await screen.findByRole('heading', { name: 'Upper B · done' })).toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: 'Done' }));
   renderAt('#/workouts');

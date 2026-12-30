@@ -40,6 +40,14 @@ async function start(at = '2026-11-23T10:00:00Z'): Promise<Workout> {
 }
 const stored = async (id: string) => (await db.workouts.get(id))!;
 const exerciseRegion = (name: string) => screen.findByRole('region', { name });
+/** Taps Finish and gives the question that opens. */
+async function tapFinish() {
+  await user.click(screen.getByRole('button', { name: 'Finish' }));
+  return screen.findByRole('dialog');
+}
+/** Taps Finish and answers its question. */
+const finishWith = async (answer: string) => user.click(within(await tapFinish()).getByRole('button', { name: answer }));
+const buttonsOf = (dialog: HTMLElement) => within(dialog).getAllByRole('button').map((b) => b.textContent);
 
 test('shows each exercise with its target, last time, note and pre-filled sets', async () => {
   await history();
@@ -156,7 +164,7 @@ test('Finish keeps the ticked sets and opens the recap', async () => {
   const b = within(await exerciseRegion('Bench'));
   await user.type(b.getByLabelText('Set 1 reps'), '8');
   await user.click(b.getByRole('button', { name: 'Done set 1' }));
-  await user.click(screen.getByRole('button', { name: 'Finish' }));
+  await finishWith('Finish');
   await waitFor(() => expect(window.location.hash).toBe(`#/workout/${w.id}/recap`));
   const saved = await stored(w.id);
   expect(saved.finishedAt).toBeDefined();
@@ -167,9 +175,10 @@ test('Finish with nothing ticked offers to discard the workout', async () => {
   const w = await start();
   renderAt(`#/workout/${w.id}`);
   await exerciseRegion('Bench');
-  await user.click(screen.getByRole('button', { name: 'Finish' }));
-  const dialog = await screen.findByRole('dialog');
-  await user.click(within(dialog).getByRole('button', { name: 'Discard workout' }));
+  const question = await tapFinish();
+  expect(question).toHaveAccessibleName('Nothing is ticked');
+  expect(buttonsOf(question)).toEqual(['Discard workout', 'Keep going']);
+  await user.click(within(question).getByRole('button', { name: 'Discard workout' }));
   await waitFor(() => expect(window.location.hash).toBe('#/workouts'));
   expect((await stored(w.id)).deletedAt).toBeDefined();
 });
@@ -223,7 +232,7 @@ test('a save that fails is shown, can be retried, and Finish keeps what the scre
   await user.click(b.getByRole('button', { name: 'Done set 2' }));
   expect(await screen.findByText('Not saved')).toBeInTheDocument();
   put.mockRestore();
-  await user.click(screen.getByRole('button', { name: 'Finish' }));
+  await finishWith('Finish');
   await waitFor(() => expect(window.location.hash).toBe(`#/workout/${w.id}/recap`));
   const saved = await stored(w.id);
   expect(saved.finishedAt).toBeDefined();
@@ -368,7 +377,7 @@ test('a ticked set keeps its reps if the box is left empty, stays ticked, and is
   expect(b.getByRole('button', { name: 'Done set 2' })).toHaveAttribute('aria-pressed', 'true');
   await user.clear(b.getByLabelText('Set 2 reps'));
   await user.type(b.getByLabelText('Set 2 reps'), '6');
-  await user.click(screen.getByRole('button', { name: 'Finish' }));
+  await finishWith('Finish');
   await screen.findByRole('heading', { name: /done/ });
   expect((await stored(w.id)).entries[0]!.sets.map((x) => [x.reps, x.done])).toEqual([[8, true], [6, true]]);
 });
@@ -399,8 +408,11 @@ test('when Finish is forgotten until the next morning, the workout ends at its l
   vi.setSystemTime(new Date('2026-11-23T19:05:00Z'));
   await user.click(b.getByRole('button', { name: 'Done set 2' }));
   vi.setSystemTime(new Date('2026-11-24T08:30:00Z'));
-  await user.click(screen.getByRole('button', { name: 'Finish' }));
-  expect(await screen.findByRole('heading', { name: 'Upper A · done · 65 min' })).toBeInTheDocument();
+  const question = await tapFinish();
+  expect(question).toHaveTextContent('Your last ticked set was at 19:05, 13 h 25 min before you tapped Finish.');
+  expect(buttonsOf(question)).toEqual(['Finish at 19:05 · 1 h 5 min', 'Keep going']);
+  await user.click(within(question).getByRole('button', { name: /^Finish at/ }));
+  expect(await screen.findByRole('heading', { name: 'Upper A · done · 1 h 5 min' })).toBeInTheDocument();
 });
 test('Finish an hour or more after the last set asks which it was: forgotten, or still going', async () => {
   await history();
@@ -411,16 +423,16 @@ test('Finish an hour or more after the last set asks which it was: forgotten, or
     vi.setSystemTime(new Date('2026-11-23T18:45:00Z'));
     await user.click(b.getByRole('button', { name: 'Done set 1' }));
     vi.setSystemTime(new Date('2026-11-23T19:55:00Z')); // 70 minutes on the bike, or at home on the sofa
-    await user.click(screen.getByRole('button', { name: 'Finish' }));
-    const ask = await screen.findByRole('dialog', { name: 'Did it end at 18:45?' });
-    expect(ask).toHaveTextContent('That was your last ticked set, 1 h 10 min before you tapped Finish.');
-    await user.click(within(ask).getByRole('button', { name: answer }));
+    const question = await tapFinish();
+    expect(question).toHaveTextContent('Your last ticked set was at 18:45, 1 h 10 min before you tapped Finish.');
+    expect(buttonsOf(question)).toEqual(['Finish at 18:45 · 45 min', 'Finish at 19:55 · 1 h 55 min', 'Keep going']);
+    await user.click(within(question).getByRole('button', { name: answer }));
     const title = (await screen.findByRole('heading', { name: /done/ })).textContent;
     view.unmount();
     return title;
   };
-  expect(await run('Yes, at 18:45')).toBe('Upper A · done · 45 min');
-  expect(await run('No, just now')).toBe('Upper A · done · 115 min');
+  expect(await run('Finish at 18:45 · 45 min')).toBe('Upper A · done · 45 min');
+  expect(await run('Finish at 19:55 · 1 h 55 min')).toBe('Upper A · done · 1 h 55 min');
 });
 test('a note typed just before switching kg / lb is kept', async () => {
   const w = await start();
@@ -503,19 +515,24 @@ test('a two-minute plank is 120, not 12', async () => {
   expect(b.getByLabelText('Set 1 reps')).toHaveValue('120');
   await waitFor(async () => expect((await stored(w.id)).entries[0]!.sets[0]!.reps).toBe(120));
 });
-test('"No, just now" means when Finish was tapped, however late the question is answered', async () => {
+test('the time that counts is when Finish was tapped, however late the question is answered', async () => {
   await history();
-  const w = await start('2026-11-23T18:00:00Z');
-  renderAt(`#/workout/${w.id}`);
-  const b = within(await exerciseRegion('Bench'));
-  vi.setSystemTime(new Date('2026-11-23T18:45:00Z'));
-  await user.click(b.getByRole('button', { name: 'Done set 1' }));
-  vi.setSystemTime(new Date('2026-11-23T19:55:00Z'));
-  await user.click(screen.getByRole('button', { name: 'Finish' }));
-  await screen.findByRole('dialog', { name: 'Did it end at 18:45?' });
-  vi.setSystemTime(new Date('2026-11-24T08:30:00Z')); // the phone was put away unanswered
-  await user.click(screen.getByRole('button', { name: 'No, just now' }));
-  expect(await screen.findByRole('heading', { name: 'Upper A · done · 115 min' })).toBeInTheDocument();
+  const run = async (tapped: string, answer: string) => {
+    const w = await start('2026-11-23T18:00:00Z');
+    const view = renderAt(`#/workout/${w.id}`);
+    const b = within(await exerciseRegion('Bench'));
+    vi.setSystemTime(new Date('2026-11-23T18:45:00Z'));
+    await user.click(b.getByRole('button', { name: 'Done set 1' }));
+    vi.setSystemTime(new Date(tapped));
+    const question = await tapFinish();
+    vi.setSystemTime(new Date('2026-11-24T08:30:00Z')); // the phone was put away unanswered
+    await user.click(within(question).getByRole('button', { name: answer }));
+    const title = (await screen.findByRole('heading', { name: /done/ })).textContent;
+    view.unmount();
+    return title;
+  };
+  expect(await run('2026-11-23T18:50:00Z', 'Finish')).toBe('Upper A · done · 50 min');
+  expect(await run('2026-11-23T19:55:00Z', 'Finish at 19:55 · 1 h 55 min')).toBe('Upper A · done · 1 h 55 min');
 });
 // On an iPhone a tap on a button doesn't leave the box being typed in: fireEvent.click, unlike user.click, doesn't either.
 test('a set ticked while its reps box is still open keeps the reps it was ticked with', async () => {
@@ -552,6 +569,43 @@ test('Finish tapped while an emptied reps box is still open records the reps the
   await user.type(reps, '1');
   await user.clear(reps);
   fireEvent.click(screen.getByRole('button', { name: 'Finish' }));
+  await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Finish' }));
   await screen.findByRole('heading', { name: /done/ });
   expect((await stored(w.id)).entries[0]!.sets[0]).toMatchObject({ reps: 8, done: true });
+});
+test('Finish asks first, saying what will be recorded, and Keep going changes nothing', async () => {
+  await history();
+  const w = await start('2026-11-23T18:00:00Z');
+  renderAt(`#/workout/${w.id}`);
+  const b = within(await exerciseRegion('Bench'));
+  await user.click(b.getByRole('button', { name: 'Done set 1' }));
+  await user.click(b.getByRole('button', { name: 'Done set 2' }));
+  vi.setSystemTime(new Date('2026-11-23T18:32:00Z'));
+  const question = await tapFinish();
+  expect(question).toHaveAccessibleName('Finish Upper A?');
+  expect(question).toHaveTextContent('2 of 5 sets ticked · 32 min');
+  expect(question).toHaveTextContent("The 3 you didn't tick won't be saved.");
+  expect(buttonsOf(question)).toEqual(['Finish', 'Keep going']); // the harmless one last, where Finish was tapped
+  await user.click(within(question).getByRole('button', { name: 'Keep going' }));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(b.getByRole('button', { name: 'Done set 3' })).toBeInTheDocument();
+  expect((await stored(w.id)).finishedAt).toBeUndefined();
+});
+test('the question says what is left out only if something is', async () => {
+  const w = await start();
+  await saveWorkout({ ...w, entries: [w.entries[1]!] }); // Raise, two sets
+  renderAt(`#/workout/${w.id}`);
+  const r = within(await exerciseRegion('Raise'));
+  const tick = async (n: number) => {
+    await user.type(r.getByLabelText(`Set ${n} reps`), '12');
+    await user.click(r.getByRole('button', { name: `Done set ${n}` }));
+  };
+  await tick(1);
+  let question = await tapFinish();
+  expect(question).toHaveTextContent("1 of 2 sets ticked · 0 minThe one you didn't tick won't be saved.");
+  await user.click(within(question).getByRole('button', { name: 'Keep going' }));
+  await tick(2);
+  question = await tapFinish();
+  expect(question).toHaveTextContent('All 2 sets ticked · 0 min');
+  expect(question).not.toHaveTextContent(/won't be saved/);
 });

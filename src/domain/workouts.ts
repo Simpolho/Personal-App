@@ -54,17 +54,48 @@ export function setKg(weight: number | undefined, unit: EntryUnit, exercise: Pic
 
 /**
  * The Finish rule: only ticked sets are kept, entries left with none are dropped, and the workout
- * gets its finish time. Null when nothing is ticked.
+ * gets its finish time. If that leaves anything out, the entries as they were are kept for Resume.
+ * Null when nothing is ticked.
  */
-export function finishedVersion(w: Workout, finishedAt: string): Workout | null {
+export function finishedVersion(w: Workout, finishedAt: string, tappedAt: string): Workout | null {
   const entries = w.entries.map((e) => ({ ...e, sets: e.sets.filter((s) => s.done) })).filter((e) => e.sets.length > 0);
-  return entries.length === 0 ? null : { ...w, entries, finishedAt };
+  if (entries.length === 0) return null;
+  const complete = w.entries.every((e) => e.sets.length > 0 && e.sets.every((s) => s.done));
+  return { ...w, entries, finishedAt, beforeFinish: { at: tappedAt, ...(complete ? {} : { entries: w.entries }) } };
+}
+
+/** `now` with the items of `before` that were left out put back, each after the one it followed. */
+function putBack<T extends { id: string }>(now: T[], before: T[], leftOut: (item: T) => boolean): T[] {
+  const result = [...now];
+  const indexOf = (item: T) => result.findIndex((r) => r.id === item.id);
+  before.forEach((item, i) => {
+    if (!leftOut(item) || indexOf(item) >= 0) return;
+    const previous = before.slice(0, i).reverse().find((b) => indexOf(b) >= 0);
+    result.splice(previous ? indexOf(previous) + 1 : 0, 0, item);
+  });
+  return result;
+}
+
+/**
+ * A finished workout back in progress: what Finish left out returns to its place. Anything changed
+ * on the finished workout since then stays changed.
+ */
+export function resumedVersion(w: Workout): Workout {
+  const { finishedAt: _finishedAt, beforeFinish, ...open } = w;
+  const before = beforeFinish?.entries ?? [];
+  const entries = putBack(w.entries, before, (e) => !e.sets.some((s) => s.done)).map((e) => {
+    const was = before.find((b) => b.id === e.id);
+    return was ? { ...e, sets: putBack(e.sets, was.sets, (s) => !s.done) } : e;
+  });
+  return { ...open, entries };
 }
 
 const HOUR_MS = 3_600_000;
 /** This long after a tick the training was over: a later tick is a correction, and Finish was forgotten. */
 const SAME_TRAINING_MS = 3 * HOUR_MS;
 const between = (from: string, to: string) => Date.parse(to) - Date.parse(from);
+/** Whole minutes from one time to another. */
+export const minutesBetween = (from: string, to: string): number => Math.round(between(from, to) / 60_000);
 const ticks = (w: Workout) => w.entries.reduce((n, e) => n + e.sets.filter((s) => s.done).length, 0);
 
 /** `after`, remembering the time if a set was ticked since `before`. */
@@ -96,6 +127,11 @@ export function forgottenSince(w: Workout, now: string): string | null {
   if (isPastLog(w) || !w.lastTickAt) return null;
   const gap = between(w.lastTickAt, now);
   return gap > HOUR_MS && gap <= SAME_TRAINING_MS ? w.lastTickAt : null;
+}
+
+/** Resume is offered for three hours after Finish was tapped: later, the finished workout can still be corrected. */
+export function canResume(w: Workout, now: string): boolean {
+  return w.finishedAt !== undefined && w.beforeFinish !== undefined && between(w.beforeFinish.at, now) <= SAME_TRAINING_MS;
 }
 
 /** Done, not a warm-up, and with reps: the sets that count. */
@@ -200,8 +236,20 @@ export function routinesForDate(routines: Routine[], date: string): Routine[] {
 /** Minutes between start and finish; null for one in progress or logged afterwards (start = finish). */
 export function workoutMinutes(w: Pick<Workout, 'startedAt' | 'finishedAt'>): number | null {
   if (!w.finishedAt) return null;
-  const minutes = Math.round((new Date(w.finishedAt).getTime() - new Date(w.startedAt).getTime()) / 60_000);
+  const minutes = minutesBetween(w.startedAt, w.finishedAt);
   return minutes > 0 ? minutes : null;
+}
+
+/** A finished workout with a typed length: the start stays, the end moves. */
+export function withMinutes(w: Workout, minutes: number): Workout {
+  return { ...w, finishedAt: new Date(Date.parse(w.startedAt) + minutes * 60_000).toISOString() };
+}
+
+/** "45 min", "1 h", "1 h 12 min" */
+export function formatMinutes(minutes: number): string {
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return [h > 0 ? `${h} h` : '', m > 0 || h === 0 ? `${m} min` : ''].filter(Boolean).join(' ');
 }
 
 type UnitData = { exercises: Exercise[]; routines: Routine[]; workouts: Workout[] };

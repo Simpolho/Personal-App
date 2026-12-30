@@ -155,7 +155,8 @@ export async function saveWorkout(w: Workout): Promise<Workout> {
 export async function finishWorkout(id: string, finishedAt?: string): Promise<Workout> {
   const w = await db.workouts.get(id);
   if (!w || !isLive(w)) throw new Error('No such workout');
-  const finished = finishedVersion(w, finishedAt ?? nowIso());
+  const now = nowIso();
+  const finished = finishedVersion(w, finishedAt ?? now, now);
   if (!finished) throw new Error('Nothing is ticked');
   return saveWorkout(finished);
 }

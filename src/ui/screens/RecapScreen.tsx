@@ -3,7 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { db } from '../../db/db';
 import { isLive } from '../../db/records';
 import { previousRoutineWorkout } from '../../db/workouts';
-import { recapOf, withChanges, workoutMinutes } from '../../domain/workouts';
+import { formatMinutes, recapOf, withChanges, workoutMinutes } from '../../domain/workouts';
 import { Screen } from '../components/ui';
 import { btnDone, card } from '../styles';
 
@@ -47,7 +47,7 @@ export function RecapScreen() {
 
   return (
     <Screen
-      title={minutes === null ? `${workout.name} · done` : `${workout.name} · done · ${minutes} min`}
+      title={minutes === null ? `${workout.name} · done` : `${workout.name} · done · ${formatMinutes(minutes)}`}
       back={`/workout/${workout.id}`}
       footer={
         <button type="button" className={`${btnDone} w-full`} onClick={() => navigate('/')}>

@@ -37,7 +37,7 @@ const muscleRow = (name: string) => within(screen.getByRole('listitem', { name }
 test('the first workout of a routine shows sets and volume per muscle group, with no comparison', async () => {
   const w = await done('2026-11-16', [[bench, [[60, 8], [60, 8]]]]);
   renderAt(`#/workout/${w.id}/recap`);
-  expect(await screen.findByRole('heading', { name: 'Upper A · done · 68 min' })).toBeInTheDocument();
+  expect(await screen.findByRole('heading', { name: 'Upper A · done · 1 h 8 min' })).toBeInTheDocument();
   expect(muscleRow('Chest').getByText('2 sets')).toBeInTheDocument();
   expect(muscleRow('Chest').getByText('960 kg')).toBeInTheDocument();
   expect(screen.queryByText(/▲|▼|^=$/)).toBeNull();
@@ -91,7 +91,7 @@ test('a finished workout links to its recap, and Done goes Home', async () => {
   const w = await done('2026-11-16', [[bench, [[60, 8]]]]);
   renderAt(`#/workout/${w.id}`);
   await user.click(await screen.findByRole('link', { name: 'Recap' }));
-  expect(await screen.findByRole('heading', { name: 'Upper A · done · 68 min' })).toBeInTheDocument();
+  expect(await screen.findByRole('heading', { name: 'Upper A · done · 1 h 8 min' })).toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: 'Done' }));
   await waitFor(() => expect(window.location.hash).toBe('#/'));
 });

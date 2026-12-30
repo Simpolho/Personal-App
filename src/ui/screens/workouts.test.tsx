@@ -110,3 +110,26 @@ test("the past workout's date is shown by the app itself, centred", async () => 
   const form = within(await screen.findByRole('region', { name: 'Log a past workout' }));
   expect(form.getByText('Mon 23 Nov 2026')).toHaveClass('justify-center');
 });
+test('a past workout shows its day instead of a running clock', async () => {
+  vi.setSystemTime(new Date('2026-11-23T10:00:00Z'));
+  const start = async (date: string) => {
+    renderAt('#/workouts');
+    const form = within(await screen.findByRole('region', { name: 'Log a past workout' }));
+    fireEvent.change(form.getByLabelText('Date'), { target: { value: date } });
+    await user.click(form.getByRole('button', { name: 'Start past workout' }));
+    await screen.findByRole('button', { name: 'Finish' });
+  };
+  await start('2026-11-20');
+  expect(screen.getByText('Fri 20 Nov')).toBeInTheDocument();
+  expect(screen.queryByLabelText('Elapsed time')).toBeNull();
+});
+test('one logged this morning for today started before now, so it counts as the last time', async () => {
+  vi.setSystemTime(new Date('2026-11-23T09:30:00Z'));
+  renderAt('#/workouts');
+  await user.click(await screen.findByRole('button', { name: 'Start past workout' })); // today is the date to begin with
+  await screen.findByRole('button', { name: 'Finish' });
+  expect(screen.queryByLabelText('Elapsed time')).toBeNull();
+  const w = (await getActiveWorkout())!;
+  expect(w.startedAt <= '2026-11-23T09:31:00.000Z').toBe(true);
+  expect(w.date).toBe('2026-11-23');
+});

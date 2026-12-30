@@ -61,6 +61,35 @@ export function finishedVersion(w: Workout, finishedAt: string): Workout | null 
   return entries.length === 0 ? null : { ...w, entries, finishedAt };
 }
 
+const HOUR_MS = 3_600_000;
+/** A tick this long after the one before isn't the same training: it's a correction made later. */
+const SAME_TRAINING_MS = 3 * HOUR_MS;
+/** Finish tapped this long after the last tick was forgotten at the time. */
+const FORGOTTEN_MS = HOUR_MS;
+const between = (from: string, to: string) => Date.parse(to) - Date.parse(from);
+const ticks = (w: Workout) => w.entries.reduce((n, e) => n + e.sets.filter((s) => s.done).length, 0);
+
+/** `after`, remembering the time if a set was ticked since `before`. */
+export function noteTicks(before: Workout, after: Workout, now: string): Workout {
+  const newTick = ticks(after) > ticks(before) && between(before.lastTickAt ?? before.startedAt, now) <= SAME_TRAINING_MS;
+  return newTick ? { ...after, lastTickAt: now } : after;
+}
+
+/** True for a workout logged afterwards (older ones aren't marked, but were made well after they "started"). */
+export function isPastLog(w: Workout): boolean {
+  return w.past === true || between(w.startedAt, w.createdAt) > HOUR_MS;
+}
+
+/**
+ * When a workout ended, if Finish is tapped `now`: now, or its last tick if Finish was forgotten.
+ * Its start, meaning "no length", for one logged afterwards or when there's no telling.
+ */
+export function endOf(w: Workout, now: string): string {
+  if (isPastLog(w)) return w.startedAt;
+  if (!w.lastTickAt) return between(w.startedAt, now) > SAME_TRAINING_MS ? w.startedAt : now;
+  return between(w.lastTickAt, now) > FORGOTTEN_MS ? w.lastTickAt : now;
+}
+
 /** Done, not a warm-up, and with reps: the sets that count. */
 export const isWorkingSet = (s: WorkoutSet): boolean => s.done && !s.warmup && s.reps !== undefined;
 

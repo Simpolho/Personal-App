@@ -17,10 +17,10 @@ const weekdayOf = (date: string) => {
   return WEEKDAYS[new Date(y!, m! - 1, d!).getDay()]!;
 };
 
-/** Noon on a local date, as the start of a workout logged afterwards. */
-function noonOn(date: string): string {
+/** The start given to a workout logged afterwards: noon on its date, or now if that hasn't come yet. */
+function startOf(date: string): string {
   const [y, m, d] = date.split('-').map(Number);
-  return new Date(y!, m! - 1, d!, 12).toISOString();
+  return new Date(Math.min(new Date(y!, m! - 1, d!, 12).getTime(), Date.now())).toISOString();
 }
 
 export function WorkoutsScreen() {
@@ -134,7 +134,7 @@ export function WorkoutsScreen() {
             aria-label="Start past workout"
             className={`${btnSecondary} w-full`}
             disabled={busy || !/^\d{4}-\d{2}-\d{2}$/.test(pastDate) || pastDate > today}
-            onClick={() => void start(routines?.find((r) => r.id === pastRoutine), pastDate, noonOn(pastDate))}
+            onClick={() => void start(routines?.find((r) => r.id === pastRoutine), pastDate, startOf(pastDate))}
           >
             Start
           </button>

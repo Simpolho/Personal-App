@@ -4,9 +4,10 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { db } from '../../db/db';
 import { isLive } from '../../db/records';
 import type { Exercise, ExerciseUnit, Workout, WorkoutEntry, WorkoutSet } from '../../db/types';
-import { deleteWorkout, lastSetsFor, saveWorkout, setExerciseNote, setExerciseUnit } from '../../db/workouts';
+import { deleteWorkout, getActiveWorkout, lastSetsFor, saveWorkout, setExerciseNote, setExerciseUnit } from '../../db/workouts';
 import { formatDayLabel, nowIso } from '../../domain/dates';
 import {
+  canResume,
   finishedVersion,
   formatElapsed,
   formatLast,
@@ -15,6 +16,7 @@ import {
   noteTicks,
   parseLift,
   parseReps,
+  resumedVersion,
   RPE_VALUES,
 } from '../../domain/workouts';
 import { ConfirmDialog } from '../components/ConfirmDialog';
@@ -402,6 +404,8 @@ export function WorkoutScreen() {
     return () => clearInterval(timer);
   }, [inProgress]);
 
+  /** Whether any workout is in progress; undefined while looking. */
+  const anyActive = useLiveQuery(async () => (await getActiveWorkout()) !== undefined, []);
   const exercises = useLiveQuery(async () => new Map((await db.exercises.toArray()).map((e) => [e.id, e])), []);
   // Looked up when the workout's exercises (or its start) change, not on every tap: it reads
   // every past workout with each exercise.
@@ -546,6 +550,48 @@ export function WorkoutScreen() {
           </button>
         </div>
       )}
+      {!inProgress && (
+        <section className={`${card} space-y-3 p-4`}>
+          <Field label="Date">
+            <DateBox
+              value={workout.date}
+              max={today}
+              onChange={(date) => {
+                if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
+                if (date > today) return setDateError("The date can't be in the future");
+                setDateError('');
+                update((w) => {
+                  const days = dayNumber(date) - dayNumber(w.date);
+                  return {
+                    ...w,
+                    date,
+                    startedAt: shiftDays(w.startedAt, days),
+                    ...(w.finishedAt ? { finishedAt: shiftDays(w.finishedAt, days) } : {}),
+                    ...(w.lastTickAt ? { lastTickAt: shiftDays(w.lastTickAt, days) } : {}),
+                  };
+                });
+              }}
+            />
+          </Field>
+          {dateError && (
+            <p role="alert" className={errorText}>
+              {dateError}
+            </p>
+          )}
+          {canResume(workout, now.toISOString()) && anyActive === false && (
+            <button
+              type="button"
+              className={`${btnSecondary} w-full`}
+              onClick={() => {
+                update(resumedVersion);
+                setNow(new Date());
+              }}
+            >
+              Resume workout
+            </button>
+          )}
+        </section>
+      )}
       {workout.entries.map((entry, i) => (
         <EntryCard
           key={entry.id}
@@ -576,41 +622,14 @@ export function WorkoutScreen() {
       </button>
 
       {!inProgress && (
-        <section className={`${card} space-y-3 p-4`}>
-          <Field label="Date">
-            <DateBox
-              value={workout.date}
-              max={today}
-              onChange={(date) => {
-                if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
-                if (date > today) return setDateError("The date can't be in the future");
-                setDateError('');
-                update((w) => {
-                  const days = dayNumber(date) - dayNumber(w.date);
-                  return {
-                    ...w,
-                    date,
-                    startedAt: shiftDays(w.startedAt, days),
-                    ...(w.finishedAt ? { finishedAt: shiftDays(w.finishedAt, days) } : {}),
-                  };
-                });
-              }}
-            />
-          </Field>
-          {dateError && (
-            <p role="alert" className={errorText}>
-              {dateError}
-            </p>
-          )}
-          <div className="grid grid-cols-2 gap-2">
-            <Link to={`/workout/${workout.id}/recap`} className={btnSecondary}>
-              Recap
-            </Link>
-            <button type="button" className={btnDanger} onClick={() => setConfirmDelete(true)}>
-              Delete workout
-            </button>
-          </div>
-        </section>
+        <div className="grid grid-cols-2 gap-2">
+          <Link to={`/workout/${workout.id}/recap`} className={btnSecondary}>
+            Recap
+          </Link>
+          <button type="button" className={btnDanger} onClick={() => setConfirmDelete(true)}>
+            Delete workout
+          </button>
+        </div>
       )}
 
       {removing && (

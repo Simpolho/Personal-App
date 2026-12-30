@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { db, resetDb } from '../../db/db';
 import type { Exercise, Routine, Workout } from '../../db/types';
@@ -608,4 +608,90 @@ test('the question says what is left out only if something is', async () => {
   question = await tapFinish();
   expect(question).toHaveTextContent('All 2 sets ticked · 0 min');
   expect(question).not.toHaveTextContent(/won't be saved/);
+});
+
+/** Bench set 1 ticked at 18:00 and Finish tapped by mistake ten minutes later. Gives the workout as it was. */
+async function finishedByMistake() {
+  await history();
+  const w = await start('2026-11-23T18:00:00Z');
+  renderAt(`#/workout/${w.id}`);
+  const b = within(await exerciseRegion('Bench'));
+  await user.click(b.getByRole('button', { name: 'Done set 1' }));
+  await waitFor(async () => expect((await stored(w.id)).entries[0]!.sets[0]!.done).toBe(true));
+  const before = await stored(w.id);
+  vi.setSystemTime(new Date('2026-11-23T18:10:00Z'));
+  await finishWith('Finish');
+  await screen.findByRole('heading', { name: 'Upper A · done · 10 min' });
+  expect((await stored(w.id)).entries).toHaveLength(1); // Raise wasn't started
+  return before;
+}
+test('a workout finished by mistake resumes from its recap, with everything as it was', async () => {
+  const before = await finishedByMistake();
+  await user.click(screen.getByRole('button', { name: 'Resume workout' }));
+  await waitFor(() => expect(window.location.hash).toBe(`#/workout/${before.id}`));
+  const b = within(await exerciseRegion('Bench'));
+  expect(b.getByRole('button', { name: 'Done set 1' })).toHaveAttribute('aria-pressed', 'true');
+  expect(b.getByRole('button', { name: 'Done set 3' })).toHaveAttribute('aria-pressed', 'false');
+  expect(await exerciseRegion('Raise')).toBeInTheDocument();
+  expect(screen.getByLabelText('Elapsed time')).toHaveTextContent('10:00');
+  expect({ ...(await stored(before.id)), updatedAt: '' }).toEqual({ ...before, updatedAt: '' });
+});
+test('it also resumes from the finished workout, keeping what was corrected there', async () => {
+  const before = await finishedByMistake();
+  await user.click(screen.getByRole('link', { name: 'Back' }));
+  await waitFor(() => expect(window.location.hash).toBe(`#/workout/${before.id}`));
+  const b = within(await exerciseRegion('Bench'));
+  await user.clear(b.getByLabelText('Set 1 reps'));
+  await user.type(b.getByLabelText('Set 1 reps'), '9');
+  await user.click(await screen.findByRole('button', { name: 'Resume workout' }));
+  expect(await exerciseRegion('Raise')).toBeInTheDocument();
+  expect(screen.getByLabelText('Elapsed time')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Resume workout' })).toBeNull();
+  await waitFor(async () => expect((await stored(before.id)).finishedAt).toBeUndefined());
+  expect((await stored(before.id)).entries[0]!.sets.map((x) => [x.reps, x.done])).toEqual([[9, true], [7, false], [7, false]]);
+});
+test('Resume is only offered for three hours after Finish', async () => {
+  const { id } = await finishedByMistake();
+  const offered = async (time: string, screenPath: string) => {
+    vi.setSystemTime(new Date(time));
+    const view = renderAt(`#/workout/${id}${screenPath}`);
+    await screen.findAllByRole('heading', { name: /Upper A/ });
+    await new Promise((r) => setTimeout(r, 50));
+    const shown = view.queryByRole('button', { name: 'Resume workout' }) !== null;
+    view.unmount();
+    return shown;
+  };
+  cleanup();
+  expect(await offered('2026-11-23T21:09:00Z', '')).toBe(true);
+  expect(await offered('2026-11-23T21:09:00Z', '/recap')).toBe(true);
+  expect(await offered('2026-11-23T21:11:00Z', '')).toBe(false);
+  expect(await offered('2026-11-23T21:11:00Z', '/recap')).toBe(false);
+});
+test('Resume is not offered while another workout is in progress', async () => {
+  const { id } = await finishedByMistake();
+  cleanup();
+  await startWorkout({ date: '2026-11-23' });
+  for (const path of ['', '/recap']) {
+    const view = renderAt(`#/workout/${id}${path}`);
+    await screen.findAllByRole('heading', { name: /Upper A/ });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(view.queryByRole('button', { name: 'Resume workout' })).toBeNull();
+    view.unmount();
+  }
+});
+test('a finished workout shows its date above the exercises', async () => {
+  await history();
+  const [done] = await db.workouts.toArray();
+  renderAt(`#/workout/${done!.id}`);
+  const region = await exerciseRegion('Bench');
+  expect(screen.getByLabelText('Date').compareDocumentPosition(region) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+test('moving a finished workout to another day moves its last tick along, so a resumed one still ends right', async () => {
+  const before = await finishedByMistake();
+  cleanup();
+  renderAt(`#/workout/${before.id}`);
+  await exerciseRegion('Bench');
+  fireEvent.change(screen.getByLabelText('Date'), { target: { value: '2026-11-21' } });
+  await waitFor(async () => expect((await stored(before.id)).startedAt).toBe('2026-11-21T18:00:00.000Z'));
+  expect((await stored(before.id)).lastTickAt!.slice(0, 16)).toBe('2026-11-21T18:00');
 });

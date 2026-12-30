@@ -695,3 +695,88 @@ test('moving a finished workout to another day moves its last tick along, so a r
   await waitFor(async () => expect((await stored(before.id)).startedAt).toBe('2026-11-21T18:00:00.000Z'));
   expect((await stored(before.id)).lastTickAt!.slice(0, 16)).toBe('2026-11-21T18:00');
 });
+
+/** A finished Upper A started at 18:00 on 23 Nov that lasted `minutes`. */
+async function lasting(minutes: number, past = false) {
+  const w = await start('2026-11-23T18:00:00Z');
+  const set = { ...w.entries[0]!.sets[0]!, weight: 25, reps: 8, done: true };
+  await saveWorkout({ ...w, ...(past ? { past: true } : {}), entries: [{ ...w.entries[0]!, sets: [set] }] });
+  await finishWorkout(w.id, new Date(Date.parse(w.startedAt) + minutes * 60_000).toISOString());
+  return w.id;
+}
+async function durationBoxes(id: string) {
+  renderAt(`#/workout/${id}`);
+  const group = within(await screen.findByRole('group', { name: 'Duration' }));
+  return { hours: group.getByLabelText('Hours'), minutes: group.getByLabelText('Minutes') };
+}
+const endOfStored = async (id: string) => (await stored(id)).finishedAt;
+
+test('the length of a finished workout can be corrected in hours and minutes, as on a watch', async () => {
+  const id = await lasting(14 * 60 + 30); // Finish forgotten until the next morning
+  const { hours, minutes } = await durationBoxes(id);
+  expect([hours, minutes].map((b) => (b as HTMLInputElement).value)).toEqual(['14', '30']);
+  await user.clear(hours);
+  await user.type(hours, '1');
+  await user.clear(minutes);
+  await user.type(minutes, '12');
+  await user.tab();
+  await waitFor(async () => expect(await endOfStored(id)).toBe('2026-11-23T19:12:00.000Z'));
+  expect((await stored(id)).startedAt).toBe('2026-11-23T18:00:00.000Z');
+  cleanup();
+  renderAt('#/workouts');
+  expect(await screen.findByRole('link', { name: 'Mon 23 Nov · Upper A · 1 h 12 min' })).toBeInTheDocument();
+});
+test('minutes can be typed alone: 72 is 1 h 12 min, once the box is left', async () => {
+  const id = await lasting(45);
+  const { hours, minutes } = await durationBoxes(id);
+  await user.clear(minutes);
+  await user.type(minutes, '72');
+  expect(hours).toHaveValue('0'); // nothing moves while typing
+  await waitFor(async () => expect(await endOfStored(id)).toBe('2026-11-23T19:12:00.000Z'));
+  await user.type(minutes, '{Backspace}');
+  await waitFor(async () => expect(await endOfStored(id)).toBe('2026-11-23T18:07:00.000Z')); // 7, not 1 h 7
+  await user.type(minutes, '5');
+  await user.tab();
+  expect(hours).toHaveValue('1');
+  expect(minutes).toHaveValue('15');
+});
+test('a workout logged afterwards has no length until one is typed', async () => {
+  const id = await lasting(0, true);
+  const { hours, minutes } = await durationBoxes(id);
+  expect(hours).toHaveValue('');
+  expect(minutes).toHaveValue('');
+  await user.type(hours, '1');
+  await user.type(minutes, '5');
+  cleanup();
+  renderAt(`#/workout/${id}/recap`);
+  expect(await screen.findByRole('heading', { name: 'Upper A · done · 1 h 5 min' })).toBeInTheDocument();
+});
+test("a length over a day or not a number isn't saved, and leaving the box brings the old one back", async () => {
+  const id = await lasting(45);
+  const before = await endOfStored(id);
+  const { hours, minutes } = await durationBoxes(id);
+  await user.type(hours, '99'); // 099 h
+  expect(hours).toHaveAttribute('aria-invalid', 'true');
+  await user.tab();
+  await user.tab();
+  expect([hours, minutes].map((b) => (b as HTMLInputElement).value)).toEqual(['0', '45']);
+  await user.type(minutes, 'x');
+  expect(minutes).toHaveAttribute('aria-invalid', 'true');
+  await new Promise((r) => setTimeout(r, 50));
+  expect(await endOfStored(id)).toBe(before);
+});
+test('emptying both boxes takes the length away', async () => {
+  const id = await lasting(45);
+  const { hours, minutes } = await durationBoxes(id);
+  await user.clear(hours);
+  await user.clear(minutes);
+  await user.tab();
+  expect(hours).toHaveValue('');
+  await waitFor(async () => expect(await endOfStored(id)).toBe('2026-11-23T18:00:00.000Z'));
+});
+test('a workout in progress has a clock, not a length to type', async () => {
+  const w = await start();
+  renderAt(`#/workout/${w.id}`);
+  await exerciseRegion('Bench');
+  expect(screen.queryByRole('group', { name: 'Duration' })).toBeNull();
+});

@@ -18,12 +18,15 @@ import {
   parseReps,
   resumedVersion,
   RPE_VALUES,
+  withMinutes,
+  workoutMinutes,
 } from '../../domain/workouts';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { FinishDialog } from '../components/FinishDialog';
 import { Field, Screen } from '../components/ui';
-import { btnDanger, btnDone, btnSecondary, card, errorText } from '../styles';
+import { btnDanger, btnDone, btnSecondary, card, errorText, smallBox } from '../styles';
 import { DateBox } from '../components/DateBox';
+import { DurationBox } from '../components/DurationBox';
 import { UnitSwitch } from '../components/UnitSwitch';
 import { historyPath } from '../exerciseLinks';
 import { useSaveOnLeave } from '../useSaveOnLeave';
@@ -132,10 +135,6 @@ function NoteBox({ exercise }: { exercise: Exercise }) {
 
 const UNIT_LABEL = { kg: 'kg', lb: 'lb', plates: 'pl' } as const;
 
-/** A weight or reps box in a set row: its own width (the shared input class is full width). */
-const setBox =
-  'min-h-11 min-w-0 shrink rounded-xl border-0 bg-raised px-1 text-center text-base text-fg ring-1 ring-line-strong focus:outline-none focus:ring-2 focus:ring-accent';
-
 function SetRow({
   set,
   label,
@@ -172,7 +171,7 @@ function SetRow({
           value={set.weight}
           parse={parseLift}
           inputMode="decimal"
-          className={`${setBox} w-[4.25rem]`}
+          className={`${smallBox} w-[4.25rem]`}
           onValue={(weight) => onChange({ ...set, weight })}
         />
         <span className="w-5 shrink-0 text-sm text-muted">{UNIT_LABEL[unit]}</span>
@@ -184,7 +183,7 @@ function SetRow({
           parse={parseReps}
           required={set.done && !set.warmup}
           inputMode="numeric"
-          className={`${setBox} w-14`}
+          className={`${smallBox} w-14`}
           onValue={(value) => {
             setAskReps(false);
             onChange({ ...set, reps: value });
@@ -552,27 +551,30 @@ export function WorkoutScreen() {
       )}
       {!inProgress && (
         <section className={`${card} space-y-3 p-4`}>
-          <Field label="Date">
-            <DateBox
-              value={workout.date}
-              max={today}
-              onChange={(date) => {
-                if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
-                if (date > today) return setDateError("The date can't be in the future");
-                setDateError('');
-                update((w) => {
-                  const days = dayNumber(date) - dayNumber(w.date);
-                  return {
-                    ...w,
-                    date,
-                    startedAt: shiftDays(w.startedAt, days),
-                    ...(w.finishedAt ? { finishedAt: shiftDays(w.finishedAt, days) } : {}),
-                    ...(w.lastTickAt ? { lastTickAt: shiftDays(w.lastTickAt, days) } : {}),
-                  };
-                });
-              }}
-            />
-          </Field>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Date">
+              <DateBox
+                value={workout.date}
+                max={today}
+                onChange={(date) => {
+                  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
+                  if (date > today) return setDateError("The date can't be in the future");
+                  setDateError('');
+                  update((w) => {
+                    const days = dayNumber(date) - dayNumber(w.date);
+                    return {
+                      ...w,
+                      date,
+                      startedAt: shiftDays(w.startedAt, days),
+                      ...(w.finishedAt ? { finishedAt: shiftDays(w.finishedAt, days) } : {}),
+                      ...(w.lastTickAt ? { lastTickAt: shiftDays(w.lastTickAt, days) } : {}),
+                    };
+                  });
+                }}
+              />
+            </Field>
+            <DurationBox minutes={workoutMinutes(workout)} onChange={(minutes) => update((w) => withMinutes(w, minutes))} />
+          </div>
           {dateError && (
             <p role="alert" className={errorText}>
               {dateError}

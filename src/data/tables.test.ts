@@ -106,3 +106,10 @@ test('a copy restored from an older backup is corrected as well', async () => {
   await importAll(backup);
   expect((await db.foods.toArray()).map((f) => f.nutrients.carbs)).toEqual([5.44]);
 });
+test('a copy that matches a USDA food as it is now is left alone, even if it also matches how another one was', async () => {
+  const like = (id: string, name: string, carbs: number): TableFile['foods'][number] => [id, name, '100g', [88, 2.35, carbs, 1.18, 0.6, 12.35, 0, 0.038], []];
+  const yogurts: TableFile = { version: TABLES_VERSION, source: 'usda', foods: [like('usda:1', 'Yogurt, lime', 17.05), like('usda:2', 'Yogurt, peach', 16.45)] };
+  const lime = await saveFood({ name: 'Iogurte', basis: '100g', nutrients: { kcal: 88, protein: 2.35, carbs: 17.05, fat: 1.18, fibre: 0.6, sugars: 12.35, saturatedFat: 0, salt: 0.04 }, servings: [] });
+  await ensureTablesLoaded((async (url: string) => (url.endsWith('usda.json') ? new Response(JSON.stringify(yogurts)) : new Response('', { status: 404 }))) as typeof fetch);
+  expect(await db.foods.get(lime.id)).toEqual(lime);
+});

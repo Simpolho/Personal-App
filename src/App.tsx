@@ -67,18 +67,21 @@ function Screens() {
   );
 }
 
+const dayOf = (time: Date): string => localDate(new Date(time.getTime() - 4 * 3_600_000));
+
 /**
  * iOS keeps a Home Screen app suspended for days. When it comes back on a new date and the
  * screen belonged to the old "today" (that day, or one of its meals), go to Home (always today),
  * so food is not logged on yesterday. A food or recipe opened from there stays, with anything
- * typed, but no longer leads back to it. Screens of earlier days are left where they are.
+ * typed, but no longer leads back to it. Screens of earlier days are left where they are. Here a
+ * day lasts until 4 in the morning: a dinner still open just after midnight belongs to the evening.
  */
 function NewDayWatcher() {
   const location = useLocation();
   const navigate = useNavigate();
   const place = useRef(location);
   place.current = location;
-  const seen = useRef(localDate(new Date()));
+  const seen = useRef(dayOf(new Date()));
 
   useEffect(() => {
     /** The date a day's or a meal's address belongs to. */
@@ -89,11 +92,11 @@ function NewDayWatcher() {
     };
     const check = async () => {
       if (document.visibilityState === 'hidden') {
-        seen.current = localDate(new Date());
+        seen.current = dayOf(new Date());
         return;
       }
       const before = seen.current;
-      const now = localDate(new Date());
+      const now = dayOf(new Date());
       seen.current = now;
       if (before === now) return;
       const current = place.current;

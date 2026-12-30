@@ -77,11 +77,12 @@ test('typed reps are kept; a weight that is not a number is not saved', async ()
   await user.type(b.getByLabelText('Set 2 reps'), '9');
   await user.click(b.getByRole('button', { name: 'Done set 2' }));
   await waitFor(async () => expect((await stored(w.id)).entries[0]?.sets[1]).toMatchObject({ reps: 9, done: true }));
-  await user.clear(b.getByLabelText('Set 3 weight'));
   await user.type(b.getByLabelText('Set 3 weight'), 'abc');
   expect(b.getByLabelText('Set 3 weight')).toHaveAttribute('aria-invalid', 'true');
   await new Promise((r) => setTimeout(r, 50));
   expect((await stored(w.id)).entries[0]?.sets[2]?.weight).toBe(25);
+  await user.tab();
+  expect(b.getByLabelText('Set 3 weight')).toHaveValue('25');
 });
 
 test('quick taps on several sets are all kept', async () => {
@@ -412,7 +413,7 @@ test('Finish an hour or more after the last set asks which it was: forgotten, or
     vi.setSystemTime(new Date('2026-11-23T19:55:00Z')); // 70 minutes on the bike, or at home on the sofa
     await user.click(screen.getByRole('button', { name: 'Finish' }));
     const ask = await screen.findByRole('dialog', { name: 'Did it end at 18:45?' });
-    expect(ask).toHaveTextContent('That was your last ticked set, 1 h 10 min ago.');
+    expect(ask).toHaveTextContent('That was your last ticked set, 1 h 10 min before you tapped Finish.');
     await user.click(within(ask).getByRole('button', { name: answer }));
     const title = (await screen.findByRole('heading', { name: /done/ })).textContent;
     view.unmount();
@@ -478,4 +479,79 @@ test('a note still being typed is kept when the screen is left by a swipe', asyn
   expect((await db.exercises.get(bench.id))!.note).toBe('elbows in');
   expect(w.id).toBeTruthy();
   view.unmount();
+});
+test("a digit typed and deleted on a ticked set doesn't become its reps", async () => {
+  await history();
+  const w = await start();
+  renderAt(`#/workout/${w.id}`);
+  const b = within(await exerciseRegion('Bench'));
+  await user.click(b.getByRole('button', { name: 'Done set 1' }));
+  const reps = b.getByLabelText('Set 1 reps');
+  await user.clear(reps);
+  await user.type(reps, '1');
+  await user.clear(reps);
+  await user.tab();
+  expect(reps).toHaveValue('8');
+  await waitFor(async () => expect((await stored(w.id)).entries[0]!.sets[0]).toMatchObject({ reps: 8, done: true }));
+});
+test('a two-minute plank is 120, not 12', async () => {
+  const w = await start();
+  renderAt(`#/workout/${w.id}`);
+  const b = within(await exerciseRegion('Bench'));
+  await user.type(b.getByLabelText('Set 1 reps'), '120');
+  await user.tab();
+  expect(b.getByLabelText('Set 1 reps')).toHaveValue('120');
+  await waitFor(async () => expect((await stored(w.id)).entries[0]!.sets[0]!.reps).toBe(120));
+});
+test('"No, just now" means when Finish was tapped, however late the question is answered', async () => {
+  await history();
+  const w = await start('2026-11-23T18:00:00Z');
+  renderAt(`#/workout/${w.id}`);
+  const b = within(await exerciseRegion('Bench'));
+  vi.setSystemTime(new Date('2026-11-23T18:45:00Z'));
+  await user.click(b.getByRole('button', { name: 'Done set 1' }));
+  vi.setSystemTime(new Date('2026-11-23T19:55:00Z'));
+  await user.click(screen.getByRole('button', { name: 'Finish' }));
+  await screen.findByRole('dialog', { name: 'Did it end at 18:45?' });
+  vi.setSystemTime(new Date('2026-11-24T08:30:00Z')); // the phone was put away unanswered
+  await user.click(screen.getByRole('button', { name: 'No, just now' }));
+  expect(await screen.findByRole('heading', { name: 'Upper A · done · 115 min' })).toBeInTheDocument();
+});
+// On an iPhone a tap on a button doesn't leave the box being typed in: fireEvent.click, unlike user.click, doesn't either.
+test('a set ticked while its reps box is still open keeps the reps it was ticked with', async () => {
+  const w = await start();
+  renderAt(`#/workout/${w.id}`);
+  const b = within(await exerciseRegion('Bench'));
+  const reps = b.getByLabelText('Set 1 reps');
+  await user.type(reps, '8');
+  fireEvent.click(b.getByRole('button', { name: 'Done set 1' }));
+  await user.clear(reps);
+  await user.tab();
+  expect(reps).toHaveValue('8');
+  await waitFor(async () => expect((await stored(w.id)).entries[0]!.sets[0]).toMatchObject({ reps: 8, done: true }));
+});
+test('an emptied reps box that is still open counts as empty when the set is ticked', async () => {
+  const w = await start();
+  renderAt(`#/workout/${w.id}`);
+  const b = within(await exerciseRegion('Bench'));
+  const reps = b.getByLabelText('Set 1 reps');
+  await user.type(reps, '1');
+  await user.clear(reps);
+  fireEvent.click(b.getByRole('button', { name: 'Done set 1' }));
+  expect(b.getByRole('button', { name: 'Done set 1' })).toHaveAttribute('aria-pressed', 'false');
+  expect(b.getByRole('alert')).toHaveTextContent('Add the reps first.');
+});
+test('Finish tapped while an emptied reps box is still open records the reps the set had', async () => {
+  await history();
+  const w = await start();
+  renderAt(`#/workout/${w.id}`);
+  const b = within(await exerciseRegion('Bench'));
+  await user.click(b.getByRole('button', { name: 'Done set 1' }));
+  const reps = b.getByLabelText('Set 1 reps');
+  await user.clear(reps);
+  await user.type(reps, '1');
+  await user.clear(reps);
+  fireEvent.click(screen.getByRole('button', { name: 'Finish' }));
+  await screen.findByRole('heading', { name: /done/ });
+  expect((await stored(w.id)).entries[0]!.sets[0]).toMatchObject({ reps: 8, done: true });
 });

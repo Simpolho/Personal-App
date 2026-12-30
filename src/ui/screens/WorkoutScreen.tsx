@@ -28,6 +28,12 @@ import { historyPath } from '../exerciseLinks';
 import { useSaveOnLeave } from '../useSaveOnLeave';
 import { useToday } from '../useToday';
 
+/** "1 h 10 min" */
+function formatGap(from: string, to: string): string {
+  const minutes = Math.round((Date.parse(to) - Date.parse(from)) / 60_000);
+  return `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+}
+
 /** Moves an ISO time by whole local days, keeping the time of day. */
 function shiftDays(iso: string, days: number): string {
   const d = new Date(iso);
@@ -41,7 +47,9 @@ const dayNumber = (date: string) => {
 
 /**
  * A number box that keeps what's being typed while it has focus, saves each value that parses,
- * and marks text that doesn't. Emptying it saves "no value" when the box is left.
+ * and marks text that doesn't. Emptying it saves "no value", or, if it is `required`, puts back the
+ * number it had before. That happens at once, not when the box is left: on an iPhone, a tap on ✓ or
+ * Finish doesn't leave it.
  */
 function NumberBox({
   label,
@@ -50,6 +58,7 @@ function NumberBox({
   onValue,
   inputMode,
   className,
+  required = false,
   ref,
 }: {
   label: string;
@@ -58,12 +67,18 @@ function NumberBox({
   onValue: (value: number | undefined) => void;
   inputMode: 'decimal' | 'numeric';
   className: string;
+  required?: boolean;
   ref?: Ref<HTMLInputElement>;
 }) {
   const shown = value === undefined ? '' : String(value);
   const [text, setText] = useState(shown);
   const [focused, setFocused] = useState(false);
   const [invalid, setInvalid] = useState(false);
+  /** The number from before this change: not updated while a required box is being typed in. */
+  const before = useRef(value);
+  useEffect(() => {
+    if (!focused || !required) before.current = value;
+  }, [focused, required, value]);
   useEffect(() => {
     if (!focused) {
       setText(shown);
@@ -79,17 +94,14 @@ function NumberBox({
       className={`${className} ${invalid ? 'ring-2 ring-danger focus:ring-danger' : ''}`}
       value={text}
       onFocus={() => setFocused(true)}
-      onBlur={() => {
-        if (text.trim() === '' && value !== undefined) onValue(undefined);
-        setFocused(false);
-      }}
+      onBlur={() => setFocused(false)}
       onChange={(e) => {
         const next = e.target.value;
         setText(next);
-        if (next.trim() === '') return setInvalid(false);
         // "22," is a number still being typed, not a wrong one.
         if (/^\d+[.,]$/.test(next.trim())) return setInvalid(false);
-        const parsed = parse(next);
+        const empty = required ? before.current : undefined;
+        const parsed = next.trim() === '' ? empty : parse(next);
         setInvalid(parsed === null);
         if (parsed !== null && parsed !== value) onValue(parsed);
       }}
@@ -175,14 +187,12 @@ function SetRow({
           label={`${label} reps`}
           value={set.reps}
           parse={parseReps}
+          required={set.done && !set.warmup}
           inputMode="numeric"
           className={`${setBox} w-14`}
           onValue={(value) => {
-            const next = { ...set, reps: value };
-            // A ticked set keeps its reps: if the box is left empty, the number comes back.
-            if (set.done && !canBeDone(next)) return;
             setAskReps(false);
-            onChange(next);
+            onChange({ ...set, reps: value });
           }}
         />
         <button
@@ -375,7 +385,7 @@ export function WorkoutScreen() {
   const [removing, setRemoving] = useState<WorkoutEntry | null>(null);
   const [now, setNow] = useState(() => new Date());
   const [dateError, setDateError] = useState('');
-  const [lastSet, setLastSet] = useState<{ at: string; minutesAgo: number } | null>(null);
+  const [lastSet, setLastSet] = useState<{ at: string; finishTapped: string } | null>(null);
   const today = useToday();
 
   useEffect(() => {
@@ -469,7 +479,7 @@ export function WorkoutScreen() {
     const finished = finishedVersion(w, endedAt ?? endOf(w, at));
     if (!finished) return setDialog('discard');
     const forgotten = endedAt === undefined ? forgottenSince(w, at) : null;
-    if (forgotten) return setLastSet({ at: forgotten, minutesAgo: Math.round((Date.parse(at) - Date.parse(forgotten)) / 60_000) });
+    if (forgotten) return setLastSet({ at: forgotten, finishTapped: at });
     // From the screen's own copy, through the same queue, so a save that failed earlier can't lose sets.
     finishing.current = true;
     enqueue(finished);
@@ -630,13 +640,13 @@ export function WorkoutScreen() {
       {lastSet && (
         <ConfirmDialog
           title={`Did it end at ${localTime(new Date(lastSet.at))}?`}
-          message={`That was your last ticked set, ${Math.floor(lastSet.minutesAgo / 60)} h ${lastSet.minutesAgo % 60} min ago.`}
+          message={`That was your last ticked set, ${formatGap(lastSet.at, lastSet.finishTapped)} before you tapped Finish.`}
           confirmLabel={`Yes, at ${localTime(new Date(lastSet.at))}`}
           cancelLabel="No, just now"
           safe
           onCancel={() => {
             setLastSet(null);
-            void finish(nowIso());
+            void finish(lastSet.finishTapped); // however late the answer comes
           }}
           onConfirm={() => {
             setLastSet(null);

@@ -132,6 +132,36 @@ const nextMorning = async () => {
   act(() => void document.dispatchEvent(new Event('visibilitychange')));
   await new Promise((r) => setTimeout(r, 50));
 };
+/** Puts the phone away at one time and picks it up at another. */
+const away = async (from: string, to: string) => {
+  const set = (visible: boolean) => Object.defineProperty(document, 'visibilityState', { value: visible ? 'visible' : 'hidden', configurable: true });
+  vi.setSystemTime(new Date(from));
+  set(false);
+  act(() => void document.dispatchEvent(new Event('visibilitychange')));
+  vi.setSystemTime(new Date(to));
+  set(true);
+  act(() => void document.dispatchEvent(new Event('visibilitychange')));
+  Reflect.deleteProperty(document, 'visibilityState');
+  await new Promise((r) => setTimeout(r, 50));
+};
+test("dinner left open just after midnight isn't where breakfast goes", async () => {
+  vi.setSystemTime(new Date('2026-11-16T23:50:00Z'));
+  const m = await createMeal('2026-11-16');
+  await quickAdd(m.id, 'Dinner', { kcal: 700 });
+  renderAt(`#/meal/${m.id}`);
+  await screen.findByRole('heading', { name: 'Meal 1' });
+  await away('2026-11-17T00:05:00Z', '2026-11-17T08:00:00Z');
+  expect(await screen.findByRole('heading', { name: 'Tue 17 Nov' })).toBeInTheDocument(); // Home
+});
+test('looking away for a minute at midnight while logging dinner does not interrupt it', async () => {
+  vi.setSystemTime(new Date('2026-11-16T23:50:00Z'));
+  const m = await createMeal('2026-11-16');
+  await quickAdd(m.id, 'Dinner', { kcal: 700 });
+  renderAt(`#/meal/${m.id}`);
+  await screen.findByRole('heading', { name: 'Meal 1' });
+  await away('2026-11-16T23:59:00Z', '2026-11-17T00:01:00Z');
+  expect(screen.getByRole('heading', { name: 'Meal 1' })).toBeInTheDocument();
+});
 test("recipes left open overnight no longer lead back to yesterday's meal", async () => {
   const m = await createMeal('2026-11-16');
   await quickAdd(m.id, 'Dinner', { kcal: 700 });

@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { setBackGuard } from '../backGuard';
 import { ConfirmDialog } from './ConfirmDialog';
 
 /**
@@ -49,15 +50,14 @@ export function Screen({
     if (!unsaved) return;
     const place = (state: unknown) => (state as { idx?: number } | null)?.idx; // the router numbers every step
     const here = place(window.history.state);
-    const onPop = (event: PopStateEvent) => {
+    setBackGuard((event) => {
       event.stopImmediatePropagation();
       const there = place(event.state);
       if (there === here) return; // back on the form
       window.history.go(here !== undefined && there !== undefined ? here - there : 1);
       setLeaving(true);
-    };
-    window.addEventListener('popstate', onPop, true);
-    return () => window.removeEventListener('popstate', onPop, true);
+    });
+    return () => setBackGuard(null);
   }, [unsaved]);
 
   return (

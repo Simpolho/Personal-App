@@ -189,6 +189,7 @@ function cleanBackupUnits(records: Record<RecordTable, BaseRecord[]>): Record<Re
 export async function importAll(file: unknown): Promise<{ added: number; updated: number; skipped: number }> {
   const records = cleanBackupUnits(readRecords(file));
   const result = { added: 0, updated: 0, skipped: 0 };
+  const foods: string[] = []; // the ones this file adds or updates
   const tables = RECORD_TABLES.map((name) => db.table<BaseRecord, string>(name));
   await db.transaction('rw', [...tables, db.tableFoods], async () => {
     for (const name of RECORD_TABLES) {
@@ -198,15 +199,17 @@ export async function importAll(file: unknown): Promise<{ added: number; updated
         if (!existing) {
           await table.add(incoming);
           result.added += 1;
+          if (name === 'foods') foods.push(incoming.id);
         } else if (incoming.updatedAt > existing.updatedAt) {
           await table.put(incoming);
           result.updated += 1;
+          if (name === 'foods') foods.push(incoming.id);
         } else {
           result.skipped += 1;
         }
       }
     }
-    await correctUsdaCopies(await db.tableFoods.where('id').startsWith('usda:').toArray());
+    if (foods.length > 0) await correctUsdaCopies(await db.tableFoods.where('id').startsWith('usda:').toArray(), foods);
   });
   return result;
 }

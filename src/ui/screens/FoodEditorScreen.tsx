@@ -64,10 +64,12 @@ function FoodForm({
     if (!barcode || !mealId) return;
     const controller = new AbortController();
     retryLookup.current = controller;
+    const before = contents.current;
     setRetry('busy');
     const outcome = await resolveBarcode(barcode, undefined, controller.signal);
     if (controller.signal.aborted) return; // the person left meanwhile
     if (outcome.kind === 'offline' || outcome.kind === 'error') return setRetry('failed');
+    if (contents.current !== before) return setRetry('idle'); // typed in meanwhile: that stays
     const { to, state } = scanDestination(mealId, barcode, outcome);
     navigate(to, { replace: true, state });
   }
@@ -88,6 +90,11 @@ function FoodForm({
   const [error, setError] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
   const unsaved = useChanged({ name, brand, basis, values, servings });
+  /** What the form holds right now, for the lookup above to compare. */
+  const contents = useRef('');
+  useEffect(() => {
+    contents.current = JSON.stringify({ name, brand, basis, values, servings });
+  });
   const { busy, run } = useSave(setError);
 
   const unit = basis === '100g' ? 'g' : 'ml';

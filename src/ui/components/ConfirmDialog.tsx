@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { btnDanger, btnPrimary, btnSecondary } from '../styles';
 
 /** In-app confirmation (never window.confirm, which Home Screen web apps handle badly). */
@@ -19,6 +20,10 @@ export function ConfirmDialog({
   onConfirm: () => void;
   onCancel: () => void;
 }) {
+  // An open keyboard would cover the question.
+  useEffect(() => {
+    (document.activeElement as HTMLElement | null)?.blur();
+  }, []);
   return (
     <div
       role="dialog"

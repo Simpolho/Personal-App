@@ -136,10 +136,11 @@ const cents = (n: number) => Math.round(n * 100) / 100;
  * "Duplicate to edit". This takes the fibre out of the copies whose numbers were left as they were,
  * which is how they are recognized: every value is still the USDA food's of then, to two decimals.
  * A food with any number of its own doesn't match. One that equals a USDA food as it is now is
- * already right, so nothing is ever corrected twice.
+ * already right, so nothing is ever corrected twice. With `ids`, only those foods are looked at.
  */
-export async function correctUsdaCopies(tableFoods: TableFood[]): Promise<void> {
-  const copies = (await db.foods.toArray()).filter((f) => isLive(f) && f.source === 'custom' && f.basis === '100g');
+export async function correctUsdaCopies(tableFoods: TableFood[], ids?: string[]): Promise<void> {
+  const foods = ids ? (await db.foods.bulkGet(ids)).filter((f) => f !== undefined) : await db.foods.toArray();
+  const copies = foods.filter((f) => isLive(f) && f.source === 'custom' && f.basis === '100g');
   if (copies.length === 0) return;
   const byKcal = new Map<number, Nutrients[]>(); // to look up quickly
   for (const { source, nutrients } of tableFoods) {

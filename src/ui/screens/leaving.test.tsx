@@ -82,3 +82,11 @@ test('swiping back from an untouched form just goes back, and saving still works
   expect(await screen.findByRole('link', { name: 'Legs' })).toBeInTheDocument();
   expect(window.location.hash).toBe('#/workouts/routines');
 });
+test('a question closes the keyboard, which would cover it', async () => {
+  const name = await openFromList();
+  await user.type(name, 'Legs');
+  expect(name).toHaveFocus();
+  await swipeBack(); // unlike a tap on Back, a swipe leaves the box focused
+  await screen.findByRole('dialog');
+  expect(name).not.toHaveFocus();
+});

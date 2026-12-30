@@ -113,3 +113,10 @@ test('a copy that matches a USDA food as it is now is left alone, even if it als
   await ensureTablesLoaded((async (url: string) => (url.endsWith('usda.json') ? new Response(JSON.stringify(yogurts)) : new Response('', { status: 404 }))) as typeof fetch);
   expect(await db.foods.get(lime.id)).toEqual(lime);
 });
+test('an import does not touch the foods it did not bring', async () => {
+  await ensureTablesLoaded(newTables);
+  const backup = JSON.parse(JSON.stringify(await exportAll()));
+  const mine = await oldCopy('Framboesas'); // typed in after the correction, so these numbers are meant
+  await importAll(backup);
+  expect(await db.foods.get(mine.id)).toEqual(mine);
+});

@@ -26,10 +26,10 @@ export function parseLift(input: string): number | null {
   return Number(text);
 }
 
-/** Typed reps: a whole number from 1 to 100. */
+/** Typed reps (or seconds, for a plank): a whole number from 1 to 999. */
 export function parseReps(input: string): number | null {
   const value = parseAmount(input);
-  if (value === null || !Number.isInteger(value) || value < 1 || value > 100) return null;
+  if (value === null || !Number.isInteger(value) || value < 1 || value > 999) return null;
   return value;
 }
 

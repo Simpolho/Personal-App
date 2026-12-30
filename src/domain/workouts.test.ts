@@ -64,7 +64,8 @@ test('weights and reps are parsed from what is typed', () => {
   expect(parseReps('8')).toBe(8);
   expect(parseReps('0')).toBeNull();
   expect(parseReps('8.5')).toBeNull();
-  expect(parseReps('101')).toBeNull();
+  expect(parseReps('120')).toBe(120); // seconds of a plank
+  expect(parseReps('1000')).toBeNull();
 });
 
 test('a set weight in kg, from each unit', () => {

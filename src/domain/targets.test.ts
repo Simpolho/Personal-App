@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { Routine, Targets } from '../db/types';
-import { dayKindFor, hasRestSet, remaining, targetSetsFor, targetsFor, type TargetValues } from './targets';
+import { dayKindFor, hasRestSet, targetSetsFor, targetsFor, type TargetValues } from './targets';
 
 const rec = (effectiveFrom: string, v: TargetValues, deletedAt?: string, rest?: TargetValues) =>
   ({ id: effectiveFrom, createdAt: '', updatedAt: '', effectiveFrom, deletedAt, ...v, ...(rest ? { rest } : {}) }) as Targets;
@@ -16,12 +16,6 @@ test('a record with no values switches targets off', () =>
   expect(targetsFor('2026-11-16', [rec('2026-11-01', { kcal: 2300 }), rec('2026-11-15', {})])).toBeNull());
 test('deleted records are ignored', () =>
   expect(targetsFor('2026-11-16', [rec('2026-11-01', { kcal: 2300 }), rec('2026-11-15', { kcal: 1 }, 'x')])).toEqual({ kcal: 2300 }));
-test('remaining covers only set targets and never NaN', () => {
-  expect(remaining({ kcal: 2100 }, { kcal: 1640, protein: 120 })).toEqual({ kcal: 460 });
-  expect(remaining({ kcal: 2000, protein: 150 }, {})).toEqual({ kcal: 2000, protein: 150 });
-  expect(remaining({ kcal: 2000 }, { kcal: 2100 })).toEqual({ kcal: -100 });
-  expect(remaining({}, { kcal: 500 })).toEqual({});
-});
 test('the rest set applies on a rest day, the main set otherwise', () => {
   const list = [rec('2026-11-01', { kcal: 2400, carbs: 280 }, undefined, { kcal: 2000, carbs: 180 })];
   expect(targetsFor('2026-11-16', list, 'rest')).toEqual({ kcal: 2000, carbs: 180 });

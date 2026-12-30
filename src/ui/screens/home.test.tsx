@@ -24,6 +24,12 @@ test('the app opens on Home: today, calories, water, weight and the way to the f
   expect(screen.getByRole('link', { name: 'Settings' })).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Workouts' })).toHaveAttribute('href', '#/workouts');
 });
+test('Home shows no calories until the day has been read, instead of a wrong 0', async () => {
+  await quickAdd((await createMeal('2026-11-23')).id, 'Lunch', { kcal: 700 });
+  renderAt('#/');
+  expect(screen.getByRole('region', { name: 'Totals' })).toBeEmptyDOMElement();
+  expect(await screen.findByText('700 kcal')).toBeInTheDocument();
+});
 test('swiping back to Home during a workout stays on Home', async () => {
   const bench = await saveExercise({ name: 'Bench', muscle: 'Chest', unit: 'kg', eachSide: false, note: '' });
   await saveRoutine({ name: 'Upper A', weekdays: [1], items: [{ exerciseId: bench.id, sets: 1, repsMin: 8, repsMax: 8, rpeTarget: '' }] });
@@ -118,7 +124,7 @@ test('on a planned training day Home starts on Training day, and Rest day switch
 });
 test('without rest-day targets there is no switch', async () => {
   renderAt('#/');
-  await waitFor(() => expect(screen.getByRole('region', { name: 'Totals' })).toHaveAttribute('aria-busy', 'false'));
+  expect(await screen.findByText('0 kcal')).toBeInTheDocument();
   expect(screen.queryByRole('radiogroup', { name: 'Kind of day' })).toBeNull();
   await setTargets('2026-11-01', { kcal: 2300 });
   expect(await screen.findByText('0 / 2300 kcal')).toBeInTheDocument();

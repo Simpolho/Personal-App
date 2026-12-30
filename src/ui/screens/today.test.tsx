@@ -13,9 +13,7 @@ beforeEach(async () => {
 test('first launch: empty day, totals only, no bars', async () => {
   renderAt('#/day/2026-11-16');
   expect(await screen.findByText('Mon 16 Nov')).toBeInTheDocument();
-  expect(screen.getByText('0 kcal')).toBeInTheDocument();
-  // Wait until the targets have been read, so "no bars" is checked after they could have appeared.
-  await waitFor(() => expect(screen.getByRole('region', { name: 'Totals' })).toHaveAttribute('aria-busy', 'false'));
+  expect(await screen.findByText('0 kcal')).toBeInTheDocument(); // shown once the day and its targets are read
   expect(screen.queryByRole('progressbar')).toBeNull();
   expect(screen.getByRole('button', { name: 'Log food' })).toBeInTheDocument();
 });
@@ -120,4 +118,12 @@ test('a past day can be switched from the food log', async () => {
   expect(await screen.findByText('0 / 2400 kcal')).toBeInTheDocument();
   expect((await getDayTargets('2026-11-15')).kind).toBe('training');
   expect((await getDayTargets('2026-11-16')).kind).toBe('rest');
+});
+test('a bar turns amber only when a limit is passed: not for protein, nor by less than what shows', async () => {
+  await setTargets('2026-11-01', { kcal: 2000, protein: 150, carbs: 200, fat: 65 });
+  await quickAdd((await createMeal('2026-11-16')).id, undefined, { kcal: 2100, protein: 163, carbs: 200.4, fat: 70 });
+  renderAt('#/day/2026-11-16');
+  await screen.findByText('2100 / 2000 kcal');
+  const amber = screen.getAllByRole('progressbar').filter((bar) => bar.firstElementChild!.classList.contains('bg-warn'));
+  expect(amber.map((bar) => bar.getAttribute('aria-label'))).toEqual(['Calories', 'Fat']);
 });

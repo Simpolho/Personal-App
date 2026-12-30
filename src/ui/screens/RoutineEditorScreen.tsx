@@ -10,6 +10,7 @@ import { ConfirmDialog } from '../components/ConfirmDialog';
 import { Field, Screen } from '../components/ui';
 import { btnDanger, btnPrimary, btnSecondary, card, errorText, input, sectionTitle, select } from '../styles';
 import { useChanged } from '../useChanged';
+import { useSave } from '../useSave';
 
 const BACK = '/workouts/routines';
 /** Checkbox order Mon … Sun, with JavaScript's day numbers (0 = Sunday). */
@@ -43,6 +44,7 @@ function RoutineForm({ existing }: { existing: Routine | null }) {
   const [items, setItems] = useState<ItemDraft[]>(() => (existing?.items ?? []).map(toDraft));
   const [error, setError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
+  const { busy, run } = useSave(setError);
   const unsaved = useChanged({ name, weekdays: [...weekdays].sort(), items });
   const nameOf = (exerciseId: string) => exercises?.find((e) => e.id === exerciseId)?.name ?? 'Exercise';
 
@@ -71,8 +73,10 @@ function RoutineForm({ existing }: { existing: Routine | null }) {
       if (startWeight === null) return setError(`${label}: the starting weight isn't a number`);
       out.push({ exerciseId: i.exerciseId, sets, repsMin, repsMax, rpeTarget: i.rpeTarget.trim(), ...(startWeight === undefined ? {} : { startWeight }) });
     }
-    await saveRoutine({ name: name.trim(), weekdays: [...weekdays].sort((a, b) => a - b), items: out }, existing?.id);
-    navigate(BACK);
+    await run(async () => {
+      await saveRoutine({ name: name.trim(), weekdays: [...weekdays].sort((a, b) => a - b), items: out }, existing?.id);
+      navigate(BACK);
+    });
   }
 
   return (
@@ -168,7 +172,7 @@ function RoutineForm({ existing }: { existing: Routine | null }) {
           {error}
         </p>
       )}
-      <button type="button" className={`${btnPrimary} w-full`} onClick={() => void save()}>
+      <button type="button" className={`${btnPrimary} w-full`} disabled={busy} onClick={() => void save()}>
         Save
       </button>
       {existing && (

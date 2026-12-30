@@ -62,7 +62,9 @@ export async function logRecipe(mealId: string, recipeRef: string, portions: num
     unit: 'portion',
     nutrientsSnapshot: scaleSnapshot(perPortion, portions),
   });
-  await db.logEntries.add(entry);
-  await recordUsage(recipeRef, portions, 'portion');
+  await db.transaction('rw', db.logEntries, db.foodUsage, async () => {
+    await db.logEntries.add(entry);
+    await recordUsage(recipeRef, portions, 'portion');
+  });
   return entry;
 }

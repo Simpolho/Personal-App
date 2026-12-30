@@ -13,6 +13,7 @@ import { formatNumber } from '../format';
 import { NUTRIENT_LABELS } from '../labels';
 import { btnDanger, btnPrimary, btnSecondary, card, errorText, input } from '../styles';
 import { useChanged } from '../useChanged';
+import { useSave } from '../useSave';
 
 type ServingRow = { label: string; grams: string };
 
@@ -85,9 +86,9 @@ function FoodForm({
     () => source?.servings.map((s) => ({ label: s.label, grams: formatNumber(s.grams) })) ?? [],
   );
   const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const unsaved = useChanged({ name, brand, basis, values, servings });
+  const { busy, run } = useSave(setError);
 
   const unit = basis === '100g' ? 'g' : 'ml';
   const addPath = mealId ? `/meal/${mealId}/add` : '/';
@@ -99,7 +100,6 @@ function FoodForm({
   }
 
   async function save() {
-    if (busy) return;
     if (name.trim() === '') return setError('Enter a name');
     const nutrients: Nutrients = {};
     for (const key of NUTRIENT_KEYS) {
@@ -122,20 +122,20 @@ function FoodForm({
       if (cleanServings.some((s) => s.label.toLowerCase() === label.toLowerCase())) return setError(`Two servings are called “${label}”`);
       cleanServings.push({ label, grams });
     }
-    setBusy(true);
-    const saved = await saveFood({
-      id: existing?.id,
-      source: existing?.source ?? (draft ? 'off' : undefined),
-      barcode: knownBarcode,
-      sourceId: existing?.sourceId ?? draft?.sourceId,
-      name,
-      brand,
-      basis,
-      nutrients,
-      servings: cleanServings,
+    await run(async () => {
+      const saved = await saveFood({
+        id: existing?.id,
+        source: existing?.source ?? (draft ? 'off' : undefined),
+        barcode: knownBarcode,
+        sourceId: existing?.sourceId ?? draft?.sourceId,
+        name,
+        brand,
+        basis,
+        nutrients,
+        servings: cleanServings,
+      });
+      navigate(mealId ? `/meal/${mealId}/add/${saved.id}` : '/', { replace: true });
     });
-    if (mealId) navigate(`/meal/${mealId}/add/${saved.id}`, { replace: true });
-    else navigate('/', { replace: true });
   }
 
   return (

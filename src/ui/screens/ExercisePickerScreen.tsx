@@ -8,6 +8,7 @@ import { MUSCLE_GROUPS, WEIGHT_UNITS } from '../../domain/workouts';
 import { Field, Screen } from '../components/ui';
 import { WEIGHT_UNIT_NAMES } from '../labels';
 import { btnPrimary, card, errorText, input, row, sectionTitle, select } from '../styles';
+import { useSave } from '../useSave';
 
 const fold = (text: string) =>
   text
@@ -28,18 +29,20 @@ export function ExercisePickerScreen() {
   const [unit, setUnit] = useState<ExerciseUnit>('kg');
   const [error, setError] = useState<string | null>(null);
   const back = `/workout/${id}`;
+  const { busy, run } = useSave(setError);
 
   const swapping = entryId ? workout?.entries.find((e) => e.id === entryId) : undefined;
   const swappingName = swapping ? exercises?.find((e) => e.id === swapping.exerciseId)?.name : undefined;
   const matches = (exercises ?? []).filter((e) => fold(e.name).includes(fold(search)));
   const newName = name ?? search;
 
-  async function pick(exerciseId: string) {
+  /** Puts the exercise in the workout: at the end, or in place of the one being swapped. */
+  async function put(exerciseId: string) {
     const w = await db.workouts.get(id);
     if (!w) return;
     if (entryId) {
       const old = w.entries.find((e) => e.id === entryId);
-      if (!old) return navigate(back, { replace: true });
+      if (!old) return;
       const count = old.target?.sets ?? Math.max(1, old.sets.filter((s) => !s.warmup).length);
       const entry = await newEntry(exerciseId, w.startedAt, count);
       const replacement = old.target ? { ...entry, target: old.target } : entry;
@@ -50,16 +53,27 @@ export function ExercisePickerScreen() {
     } else {
       await saveWorkout({ ...w, entries: [...w.entries, await newEntry(exerciseId, w.startedAt)] });
     }
-    navigate(back, { replace: true });
   }
+
+  const pick = (exerciseId: string) =>
+    run(async () => {
+      await put(exerciseId);
+      navigate(back, { replace: true });
+    });
 
   async function create() {
     const trimmed = newName.trim();
     if (!trimmed) return setError('Enter a name');
     if (!muscle) return setError('Choose a muscle group');
     if ((exercises ?? []).some((e) => fold(e.name) === fold(trimmed))) return setError(`There's already an exercise called ${trimmed}`);
-    const made = await saveExercise({ name: trimmed, muscle, unit, eachSide: false, note: '' });
-    await pick(made.id);
+    await run(async () => {
+      // Both or neither, so trying again after a failure doesn't find the name taken.
+      await db.transaction('rw', db.exercises, db.workouts, async () => {
+        const made = await saveExercise({ name: trimmed, muscle, unit, eachSide: false, note: '' });
+        await put(made.id);
+      });
+      navigate(back, { replace: true });
+    });
   }
 
   return (
@@ -128,7 +142,7 @@ export function ExercisePickerScreen() {
               {error}
             </p>
           )}
-          <button type="button" className={`${btnPrimary} w-full`} onClick={() => void create()}>
+          <button type="button" className={`${btnPrimary} w-full`} disabled={busy} onClick={() => void create()}>
             Create and add
           </button>
         </div>

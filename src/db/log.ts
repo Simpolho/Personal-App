@@ -76,7 +76,7 @@ export async function deleteMeal(id: string): Promise<void> {
   });
 }
 
-/** Logs a food. The entry keeps its own copy of the name and nutrient totals. */
+/** Logs a food and remembers the amount. The entry keeps its own copy of the name and nutrient totals. */
 export async function logFood(mealId: string, foodRef: string, amount: number, unit: string): Promise<LogEntry> {
   const food = await getFood(foodRef);
   if (!food) throw new Error('Food not found');
@@ -91,8 +91,10 @@ export async function logFood(mealId: string, foodRef: string, amount: number, u
     unit,
     nutrientsSnapshot: scaleNutrients(food.nutrients, base),
   });
-  await db.logEntries.add(entry);
-  await recordUsage(foodRef, amount, unit);
+  await db.transaction('rw', db.logEntries, db.foodUsage, async () => {
+    await db.logEntries.add(entry);
+    await recordUsage(foodRef, amount, unit);
+  });
   return entry;
 }
 
@@ -135,9 +137,11 @@ export async function updateEntryAmount(id: string, amount: number, unit: string
   }
   if (!Number.isFinite(factor) || factor <= 0) throw new Error('Enter an amount');
   const updated = touched({ ...entry, amount, unit, nutrientsSnapshot: scaleSnapshot(entry.nutrientsSnapshot, factor) });
-  await db.logEntries.put(updated);
-  if (entry.foodRef) await recordUsage(entry.foodRef, amount, unit);
-  else if (entry.recipeRef) await recordUsage(entry.recipeRef, amount, unit);
+  const ref = entry.foodRef ?? entry.recipeRef;
+  await db.transaction('rw', db.logEntries, db.foodUsage, async () => {
+    await db.logEntries.put(updated);
+    if (ref) await recordUsage(ref, amount, unit);
+  });
   return updated;
 }
 

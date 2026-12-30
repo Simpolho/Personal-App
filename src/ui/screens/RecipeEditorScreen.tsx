@@ -14,6 +14,7 @@ import { formatNumber, formatWhole } from '../format';
 import { recipesPath } from '../recipeLinks';
 import { btnDanger, btnPrimary, card, errorText, input, row } from '../styles';
 import { useChanged } from '../useChanged';
+import { useSave } from '../useSave';
 
 type Ingredient = { foodRef: string; name: string; unit: 'g' | 'ml'; nutrients: Nutrients; grams: string };
 
@@ -35,9 +36,9 @@ function RecipeForm({ existing, startIngredients, back }: { existing: Recipe | n
   const [ingredients, setIngredients] = useState(startIngredients);
   const [query, setQuery] = useState('');
   const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const unsaved = useChanged({ name, portions, ingredients });
+  const { busy, run } = useSave(setError);
 
   const searching = normalize(query).length >= 2;
   const results = useLiveQuery(
@@ -60,7 +61,6 @@ function RecipeForm({ existing, startIngredients, back }: { existing: Recipe | n
   }
 
   async function save() {
-    if (busy) return;
     if (name.trim() === '') return setError('Enter a name');
     if (portionCount === null) return setError('Enter how many portions it makes');
     if (ingredients.length === 0) return setError('Add at least one ingredient');
@@ -70,9 +70,10 @@ function RecipeForm({ existing, startIngredients, back }: { existing: Recipe | n
       if (grams === null) return setError(`Enter the amount of ${ingredient.name}`);
       items.push({ foodRef: ingredient.foodRef, grams });
     }
-    setBusy(true);
-    await saveRecipe({ id: existing?.id, name, items, servings: portionCount });
-    navigate(back);
+    await run(async () => {
+      await saveRecipe({ id: existing?.id, name, items, servings: portionCount });
+      navigate(back);
+    });
   }
 
   return (
